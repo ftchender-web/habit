@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Space</title>
+  <meta name="description" content="Space : habits, calendar, notes & budget." />
+  <meta name="theme-color" content="#0C0D0F" id="theme-meta" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="Space" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+
+  <!-- Thème appliqué avant le premier rendu (sombre par défaut) -->
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      var dark = t ? t === 'dark' : true;
+      document.documentElement.classList.toggle('dark', dark);
+      document.getElementById('theme-meta').setAttribute('content', dark ? '#0C0D0F' : '#F4F5F6');
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Montserrat:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
+  <script src="./i18n.js" defer></script>
+  <script src="./app.js" defer></script>
+  <script src="./report.js" defer></script>
+</head>
+
+<body>
+  <!-- Écran d'accueil -->
+  <div id="splash" class="splash" aria-hidden="true">
+    <div class="splash-glow"></div>
+    <div class="splash-logo">
+      <svg viewBox="0 0 96 96">
+        <circle class="ring" cx="48" cy="48" r="43" pathLength="1" />
+        <path class="sdraw" pathLength="1" transform="translate(48 48) scale(1.28) translate(-47.5 -48)" d="M63 34 C60 27 53 24 46 25 C36 27 32 36 41 42 C49 47 62 48 64 58 C66 68 55 72 47 71 C39 70 33 66 31 60" />
+        <g class="orbit"><circle cx="48" cy="5" r="3.5" /></g>
+      </svg>
+    </div>
+    <div class="splash-word"><span style="--i:0">S</span><span style="--i:1">p</span><span style="--i:2">a</span><span style="--i:3">c</span><span style="--i:4">e</span></div>
+    <div class="splash-bar"><i></i></div>
+  </div>
+
+  <header class="app-header">
+    <div class="wrap header-row">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+          <circle class="r" cx="48" cy="48" r="43" stroke-width="5" />
+          <path class="s" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(48 48) scale(1.28) translate(-47.5 -48)" d="M63 34 C60 27 53 24 46 25 C36 27 32 36 41 42 C49 47 62 48 64 58 C66 68 55 72 47 71 C39 70 33 66 31 60" />
+        </svg>
+        <div>
+          <span id="currentDateDisplay" class="header-date"></span>
+          <h1 class="header-title">Space</h1>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="pwaInstallBtn" data-act="install" class="btn primary sm hidden"><i data-lucide="download"></i> <span data-i18n="common.installApp"></span></button>
+        <button data-act="theme" class="icon-btn" data-i18n-aria="common.theme">
+          <span class="theme-ico-dark"><i data-lucide="moon"></i></span>
+          <span class="theme-ico-light"><i data-lucide="sun"></i></span>
+        </button>
+        <button data-act="open-modal" data-id="settingsModal" class="icon-btn" data-i18n-aria="nav.settings"><i data-lucide="settings-2"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+
+    <!-- ===== BILAN ===== -->
+    <section id="tab-bilan" class="panel active">
+      <div class="card hero-card">
+        <div class="hero">
+          <div>
+            <div class="greet" id="greetingMessage"></div>
+            <h3 id="progressTitle"></h3>
+            <div class="sub" id="progressSubtitle"></div>
+          </div>
+          <div class="ring">
+            <svg viewBox="0 0 36 36">
+              <path class="track" stroke-width="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+              <path id="progressCircleRing" class="bar" stroke-dasharray="0, 100" stroke-linecap="round" stroke-width="3.5" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+            </svg>
+            <span id="progressPercentageText">0%</span>
+          </div>
+        </div>
+        <div class="meter"><i id="progressBarFill" style="width:0%"></i></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h3 class="section-title" data-i18n="mood.title"></h3>
+          <span class="hint" id="moodLast"></span>
+        </div>
+        <div class="card" id="moodCard">
+          <p class="mood-q" id="moodQ" data-i18n="mood.ask"></p>
+          <div class="mood-faces" id="moodFaces"></div>
+          <div class="mood-note hidden" id="moodNoteBox">
+            <textarea id="moodNote" class="textarea" maxlength="2000" data-i18n-ph="mood.notePh"></textarea>
+            <div class="photo-prev hidden" id="moodPhotoPrev"><img alt="" /><button type="button" data-act="mood-photo-remove" data-i18n-aria="common.delete"><i data-lucide="x"></i></button></div>
+            <div class="mood-actions">
+              <button class="btn" data-act="mood-photo"><i data-lucide="camera"></i> <span data-i18n="mood.photo"></span></button>
+              <button class="btn primary" data-act="mood-save"><i data-lucide="notebook-pen"></i> <span data-i18n="mood.save"></span></button>
+            </div>
+          </div>
+          <div class="mood-saved hidden" id="moodSaved"><span id="moodSavedText"></span><button class="btn sm" data-act="mood-view"><span data-i18n="mood.view"></span></button></div>
+          <div class="mood-week" id="moodWeek"></div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h3 class="section-title" data-i18n="home.rituals"></h3>
+          <button data-act="tab" data-id="habits" class="link-btn"><span data-i18n="common.seeAll"></span> <i data-lucide="chevron-right"></i></button>
+        </div>
+        <div id="dashboardHabitsList" class="stack"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h3 class="section-title" data-i18n="home.agenda"></h3>
+          <button data-act="tab" data-id="plan" class="link-btn"><span data-i18n="nav.plan"></span> <i data-lucide="chevron-right"></i></button>
+        </div>
+        <div id="dashboardPlanList" class="stack"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h3 class="section-title" data-i18n="home.finance"></h3>
+          <button data-act="tab" data-id="expenses" class="link-btn"><span data-i18n="common.details"></span> <i data-lucide="chevron-right"></i></button>
+        </div>
+        <div class="stack-lg" style="gap:10px">
+          <div class="grid-3">
+            <div class="stat"><span class="lbl" data-i18n="home.today"></span><span class="val" id="dashboardSpentToday">0</span><span class="note" id="dashboardDailyNote"></span></div>
+            <div class="stat"><span class="lbl" data-i18n="home.month"></span><span class="val" id="dashboardSpentMonth">0</span></div>
+            <div class="stat"><span class="lbl" data-i18n="home.remaining"></span><span class="val" id="dashboardBudgetRemaining">0</span></div>
+          </div>
+          <div class="grid-2">
+            <div class="stat"><span class="lbl" data-i18n="home.savingsMonth"></span><span class="val" id="dashboardSavingsMonth">0</span></div>
+            <div class="stat"><span class="lbl" data-i18n="home.savingsTotal"></span><span class="val" id="dashboardSavingsTotal">0</span></div>
+          </div>
+          <div id="dashboardGoalWrap" class="card hidden" style="padding:12px 14px">
+            <div class="kv"><span data-i18n="home.goal"></span><span id="dashboardGoalText"></span></div>
+            <div class="meter" style="margin-top:8px"><i id="dashboardGoalBar" style="width:0%"></i></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== HABITUDES ===== -->
+    <section id="tab-habits" class="panel">
+      <div class="page-head">
+        <div>
+          <h2><span class="page-ico"><i data-lucide="flame"></i></span><span data-i18n="habits.title"></span></h2>
+          <p data-i18n="habits.sub"></p>
+        </div>
+        <button data-act="new-habit" class="btn primary"><i data-lucide="plus"></i> <span data-i18n="common.new"></span></button>
+      </div>
+
+      <div class="card stack-lg">
+        <div class="kv" style="gap:12px">
+          <span data-i18n="habits.history"></span>
+          <select id="heatmapHabitSelect" class="select" style="width:auto;max-width:60%;padding:5px 10px;font-size:12px"></select>
+        </div>
+        <div class="hm-wrap">
+          <div class="hm-days" id="hmDays"></div>
+          <div style="flex:1;min-width:0">
+            <div id="heatmapMonths" class="hm-months"></div>
+            <div id="heatmapGrid" class="hm-grid"></div>
+          </div>
+        </div>
+        <div class="hm-legend">
+          <span id="heatmapDetail" class="truncate"></span>
+          <div class="scale"><span data-i18n="legend.less"></span><span class="hm-cell"></span><span class="hm-cell l1"></span><span class="hm-cell l2"></span><span class="hm-cell l3"></span><span class="hm-cell l4"></span><span data-i18n="legend.more"></span></div>
+        </div>
+        <div id="heatmapStats" class="grid-3" style="gap:8px"></div>
+      </div>
+
+      <div class="section" style="margin-top:18px">
+        <div class="seg" id="habitFilters">
+          <button data-act="habit-filter" data-id="all" class="on" data-i18n="filter.all"></button>
+          <button data-act="habit-filter" data-id="habit" data-i18n="filter.habit"></button>
+          <button data-act="habit-filter" data-id="task" data-i18n="filter.task"></button>
+        </div>
+        <div id="fullHabitsList" class="stack" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- ===== PLANNING (calendrier) ===== -->
+    <section id="tab-plan" class="panel">
+      <div class="page-head">
+        <div>
+          <h2><span class="page-ico"><i data-lucide="calendar-days"></i></span><span data-i18n="plan.title"></span></h2>
+          <p data-i18n="plan.sub"></p>
+        </div>
+        <button data-act="plan-new" class="btn primary"><i data-lucide="plus"></i> <span data-i18n="common.add"></span></button>
+      </div>
+
+      <div class="card cal">
+        <div class="cal-head">
+          <span class="lbl" id="calLabel"></span>
+          <div class="acts">
+            <button id="calTodayBtn" data-act="plan-today" class="btn sm"><span data-i18n="common.today"></span></button>
+            <button data-act="cal-prev" class="icon-btn" data-i18n-aria="plan.prevMonth"><i data-lucide="chevron-left"></i></button>
+            <button data-act="cal-next" class="icon-btn" data-i18n-aria="plan.nextMonth"><i data-lucide="chevron-right"></i></button>
+          </div>
+        </div>
+        <div class="cal-dow" id="calDow"></div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <div class="section" style="margin-top:20px">
+        <div class="section-head">
+          <h3 class="day-title" id="dayTitle"></h3>
+          <span id="planCount" class="hint"></span>
+        </div>
+        <form id="quickPlanForm" class="quick-add" autocomplete="off">
+          <i data-lucide="plus" class="c-muted"></i>
+          <input id="quickPlanInput" type="text" maxlength="120" data-i18n-ph="plan.quick" />
+          <button type="submit" class="btn primary sm" data-i18n="common.add"></button>
+        </form>
+        <div id="planList" class="stack" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <!-- ===== DÉPENSES ===== -->
+    <section id="tab-expenses" class="panel">
+      <div class="page-head">
+        <div>
+          <h2><span class="page-ico"><i data-lucide="wallet"></i></span><span data-i18n="exp.title"></span></h2>
+          <p data-i18n="exp.sub"></p>
+        </div>
+        <button data-act="new-expense" class="btn primary"><i data-lucide="plus"></i> <span data-i18n="common.add"></span></button>
+      </div>
+
+      <div class="month-nav">
+        <button data-act="month-prev" class="icon-btn" data-i18n-aria="plan.prevMonth"><i data-lucide="chevron-left"></i></button>
+        <span id="viewMonthLabel" class="lbl"></span>
+        <button id="viewMonthNext" data-act="month-next" class="icon-btn" data-i18n-aria="plan.nextMonth"><i data-lucide="chevron-right"></i></button>
+      </div>
+
+      <div class="card stack-lg" style="margin-top:12px">
+        <div class="kv"><span data-i18n="exp.totalSpent"></span><span id="expenseTotalMonthCard" style="color:var(--text)">0</span></div>
+        <div class="kv"><span data-i18n="exp.totalSaved"></span><span id="expenseSavingsMonthCard" style="color:var(--text)">0</span></div>
+        <div class="kv" id="expensePaidBySavingsRow"><span data-i18n="exp.paidBySavings"></span><span id="expensePaidBySavingsCard" style="color:var(--text)">0</span></div>
+        <div id="categorySegmentBar" class="cat-bar"></div>
+        <div id="categoryLegend" class="legend"></div>
+      </div>
+
+      <div class="card stack-lg">
+        <div class="kv"><span data-i18n="exp.goals"></span><button data-act="open-goals" class="btn sm" data-i18n="common.define"></button></div>
+        <div>
+          <span class="hint" style="display:block;margin-bottom:6px" data-i18n="exp.savingsMonth"></span>
+          <div id="goalSavingsBody" class="stack"></div>
+        </div>
+        <div>
+          <span class="hint" style="display:block;margin-bottom:6px" data-i18n="exp.dailyLimit"></span>
+          <div id="goalDailyBody" class="stack"></div>
+        </div>
+      </div>
+
+      <div class="card stack-lg">
+        <div class="kv">
+          <span data-i18n="exp.history6"></span>
+          <span class="legend"><span class="i"><i class="d" style="background:var(--k4)"></i><span data-i18n="legend.spent"></span></span><span class="i"><i class="d" style="background:var(--k2)"></i><span data-i18n="legend.saved"></span></span></span>
+        </div>
+        <div id="monthHistory" class="history"></div>
+      </div>
+
+      <div class="section" style="margin-top:18px">
+        <div class="chips" id="expenseFilters">
+          <button class="chip on" data-act="expense-filter" data-id="all" data-i18n="exp.all"></button>
+          <button class="chip" data-act="expense-filter" data-id="Nourriture" data-i18n="cat.Nourriture"></button>
+          <button class="chip" data-act="expense-filter" data-id="Transport" data-i18n="cat.Transport"></button>
+          <button class="chip" data-act="expense-filter" data-id="Factures" data-i18n="cat.Factures"></button>
+          <button class="chip" data-act="expense-filter" data-id="Loisirs" data-i18n="cat.Loisirs"></button>
+          <button class="chip" data-act="expense-filter" data-id="Épargne" data-i18n="cat.Épargne"></button>
+          <button class="chip" data-act="expense-filter" data-id="Autre" data-i18n="cat.Autre"></button>
+        </div>
+        <div id="expensesList" class="stack" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- ===== NOTES ===== -->
+    <section id="tab-notes" class="panel">
+      <div class="page-head">
+        <div>
+          <h2><span class="page-ico"><i data-lucide="sticky-note"></i></span><span data-i18n="notes.title"></span></h2>
+          <p data-i18n="notes.sub"></p>
+        </div>
+        <button data-act="note-new" class="btn primary"><i data-lucide="plus"></i> <span data-i18n="common.newF"></span></button>
+      </div>
+      <label class="search"><i data-lucide="search"></i><input id="noteSearch" type="search" data-i18n-ph="notes.search" autocomplete="off" /></label>
+      <div id="notesList"></div>
+    </section>
+  </main>
+
+  <!-- ===== BARRE FLOTTANTE (deux pastilles, style Stake) ===== -->
+  <nav class="tabbar" aria-label="Navigation">
+    <div class="tabbar-inner" id="tabbar">
+      <div class="tab-indicator" id="tabIndicator"></div>
+      <div class="pill">
+        <button class="tab is-active" data-act="tab" data-id="bilan" data-i18n-aria="nav.home"><i data-lucide="house"></i></button>
+        <button class="tab" data-act="tab" data-id="habits" data-i18n-aria="nav.habits"><i data-lucide="flame"></i></button>
+        <button class="tab" data-act="tab" data-id="plan" data-i18n-aria="nav.plan"><i data-lucide="calendar-days"></i></button>
+      </div>
+      <div class="pill">
+        <button class="tab" data-act="tab" data-id="expenses" data-i18n-aria="nav.expenses"><i data-lucide="wallet"></i></button>
+        <button class="tab" data-act="tab" data-id="notes" data-i18n-aria="nav.notes"><i data-lucide="sticky-note"></i></button>
+        <button class="tab-btn plus" data-act="quick" data-i18n-aria="nav.add"><i data-lucide="plus"></i></button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ===== MODAL AJOUT RAPIDE ===== -->
+  <div id="quickModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h3 data-i18n="quick.title"></h3>
+        <button data-act="close-modal" data-id="quickModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <div class="stack" style="gap:10px">
+        <button class="quick-item" data-act="quick-habit"><span class="tile"><i data-lucide="flame"></i></span><span><b data-i18n="quick.habit"></b><small data-i18n="quick.habitSub"></small></span></button>
+        <button class="quick-item" data-act="quick-plan"><span class="tile"><i data-lucide="calendar-days"></i></span><span><b data-i18n="quick.plan"></b><small data-i18n="quick.planSub"></small></span></button>
+        <button class="quick-item" data-act="quick-expense"><span class="tile"><i data-lucide="wallet"></i></span><span><b data-i18n="quick.expense"></b><small data-i18n="quick.expenseSub"></small></span></button>
+        <button class="quick-item" data-act="quick-note"><span class="tile"><i data-lucide="sticky-note"></i></span><span><b data-i18n="quick.note"></b><small data-i18n="quick.noteSub"></small></span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MODAL HABITUDE ===== -->
+  <div id="habitModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h3 id="habitModalTitle"></h3>
+        <button data-act="close-modal" data-id="habitModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <form id="habitForm" class="form" autocomplete="off">
+        <input type="hidden" id="habitIdInput" />
+        <input type="hidden" id="habitIconInput" />
+        <input type="hidden" id="habitIconColorInput" value="none" />
+        <label class="field"><span data-i18n="common.title"></span>
+          <input type="text" id="habitTitleInput" class="input" required maxlength="120" data-i18n-ph="habit.ph" />
+        </label>
+        <div class="field"><span data-i18n="common.icon"></span><div class="icon-picker" data-input="habitIconInput"></div></div>
+        <div class="field"><span data-i18n="field.iconColor"></span><div class="icon-color-swatches" data-icon-color-input="habitIconColorInput"></div></div>
+        <div class="form-grid">
+          <label class="field"><span data-i18n="field.type"></span>
+            <select id="habitTypeInput" class="select">
+              <option value="habit" data-i18n="type.habitLong"></option>
+              <option value="task" data-i18n="type.taskLong"></option>
+            </select>
+          </label>
+          <label class="field"><span data-i18n="common.category"></span>
+            <select id="habitCategoryInput" class="select">
+              <option value="Santé" data-i18n="cat.Santé"></option>
+              <option value="Productivité" data-i18n="cat.Productivité"></option>
+              <option value="Apprentissage" data-i18n="cat.Apprentissage"></option>
+              <option value="Personnel" data-i18n="cat.Personnel"></option>
+            </select>
+          </label>
+        </div>
+        <div class="actions">
+          <button type="button" data-act="close-modal" data-id="habitModal" class="btn" data-i18n="common.cancel"></button>
+          <button type="submit" class="btn primary" id="habitSubmitBtn"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODAL ÉVÉNEMENT (calendrier) ===== -->
+  <div id="planModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h3 id="planModalTitle"></h3>
+        <button data-act="close-modal" data-id="planModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <form id="planForm" class="form" autocomplete="off">
+        <input type="hidden" id="planIdInput" />
+        <input type="hidden" id="planIconInput" />
+        <input type="hidden" id="planIconColorInput" value="none" />
+        <label class="field"><span data-i18n="common.title"></span>
+          <input type="text" id="planTitleInput" class="input" required maxlength="120" data-i18n-ph="plan.ph" />
+        </label>
+        <div class="field"><span data-i18n="common.icon"></span><div class="icon-picker" data-input="planIconInput"></div></div>
+        <div class="field"><span data-i18n="field.iconColor"></span><div class="icon-color-swatches" data-icon-color-input="planIconColorInput"></div></div>
+        <div class="field"><span data-i18n="plan.color"></span>
+          <input type="hidden" id="planColorInput" value="k1" />
+          <div class="swatches" id="planSwatches"></div>
+        </div>
+        <label class="field"><span data-i18n="common.date"></span><input type="date" id="planDateInput" class="input" required /></label>
+        <label class="switch-row"><span data-i18n="plan.allDay"></span><input type="checkbox" id="planAllDayInput" /><span class="switch"></span></label>
+        <div id="planTimes" class="form-grid">
+          <label class="field"><span data-i18n="plan.start"></span><input type="time" id="planTimeInput" class="input" /></label>
+          <label class="field"><span data-i18n="plan.end"></span><input type="time" id="planEndInput" class="input" /></label>
+        </div>
+        <label class="field"><span data-i18n="plan.alert"></span><select id="planAlertInput" class="select"></select></label>
+        <p class="hint" data-i18n="plan.alertHint"></p>
+        <div class="actions">
+          <button type="button" data-act="close-modal" data-id="planModal" class="btn" data-i18n="common.cancel"></button>
+          <button type="submit" class="btn primary" id="planSubmitBtn"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODAL DÉPENSE ===== -->
+  <div id="expenseModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h3 id="expenseModalTitle"></h3>
+        <button data-act="close-modal" data-id="expenseModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <form id="expenseForm" class="form" autocomplete="off">
+        <input type="hidden" id="expenseIdInput" />
+        <input type="hidden" id="expenseKindInput" value="expense" />
+        <input type="hidden" id="expenseSourceInput" value="budget" />
+        <input type="hidden" id="expenseIconInput" />
+        <input type="hidden" id="expenseIconColorInput" value="none" />
+        <div class="seg full">
+          <button type="button" id="kind-expense" data-act="kind" data-id="expense" class="on" data-i18n="kind.expense"></button>
+          <button type="button" id="kind-saving" data-act="kind" data-id="saving" data-i18n="kind.saving"></button>
+        </div>
+        <label class="field"><span><span data-i18n="field.amount"></span> (<span class="cur-symbol">G</span>)</span>
+          <input type="number" step="any" min="0.01" inputmode="decimal" id="expenseAmountInput" class="input big" required placeholder="0.00" />
+        </label>
+        <div class="field" id="expenseSourceWrap"><span data-i18n="field.source"></span>
+          <div class="seg full">
+            <button type="button" id="src-budget" data-act="source" data-id="budget" class="on" data-i18n="source.budget"></button>
+            <button type="button" id="src-savings" data-act="source" data-id="savings" data-i18n="source.savings"></button>
+          </div>
+          <p class="hint" data-i18n="source.explainer"></p>
+          <p class="hint" id="sourceHint" style="margin-top:6px"></p>
+        </div>
+        <label class="field"><span data-i18n="field.desc"></span>
+          <input type="text" id="expenseTitleInput" class="input" required maxlength="120" data-i18n-ph="exp.ph" />
+        </label>
+        <div class="field"><span data-i18n="common.icon"></span><div class="icon-picker" data-input="expenseIconInput"></div></div>
+        <div class="field"><span data-i18n="field.iconColor"></span><div class="icon-color-swatches" data-icon-color-input="expenseIconColorInput"></div></div>
+        <div class="form-grid">
+          <label class="field" id="expenseCategoryWrap"><span data-i18n="common.category"></span>
+            <select id="expenseCategoryInput" class="select">
+              <option value="Nourriture" data-i18n="cat.Nourriture"></option>
+              <option value="Transport" data-i18n="cat.Transport"></option>
+              <option value="Factures" data-i18n="cat.Factures"></option>
+              <option value="Loisirs" data-i18n="cat.Loisirs"></option>
+              <option value="Autre" data-i18n="cat.Autre"></option>
+            </select>
+          </label>
+          <label class="field"><span data-i18n="common.date"></span><input type="date" id="expenseDateInput" class="input" required /></label>
+        </div>
+        <div class="actions">
+          <button type="button" data-act="close-modal" data-id="expenseModal" class="btn" data-i18n="common.cancel"></button>
+          <button type="submit" class="btn primary" id="expenseSubmitBtn"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MODAL NOTE (éditeur) ===== -->
+  <div id="noteModal" class="modal" aria-hidden="true">
+    <div class="sheet tall" role="dialog" aria-modal="true">
+      <div class="note-head">
+        <button data-act="note-icon-toggle" class="tile" id="noteIconTile" data-i18n-aria="common.icon"></button>
+        <div class="acts">
+          <button data-act="note-photo" class="icon-btn" data-i18n-aria="note.photo"><i data-lucide="image-plus"></i></button>
+          <button data-act="note-pin" class="icon-btn" id="notePinBtn"><i data-lucide="pin"></i></button>
+          <button data-act="note-delete" class="icon-btn del" data-i18n-aria="common.delete"><i data-lucide="trash-2"></i></button>
+          <button data-act="close-modal" data-id="noteModal" class="icon-btn" data-i18n-aria="common.close"><i data-lucide="check"></i></button>
+        </div>
+      </div>
+      <div id="noteIconWrap" class="note-icon-pick hidden">
+        <input type="hidden" id="noteIconInput" />
+        <input type="hidden" id="noteIconColorInput" value="none" />
+        <div class="icon-picker" data-input="noteIconInput"></div>
+        <div class="field" style="margin-top:12px"><span data-i18n="field.iconColor"></span><div class="icon-color-swatches" data-icon-color-input="noteIconColorInput"></div></div>
+      </div>
+      <div class="photo-prev hidden" id="notePhotoPrev" style="margin-bottom:10px"><img alt="" /><button type="button" data-act="note-photo-remove" data-i18n-aria="common.delete"><i data-lucide="x"></i></button></div>
+      <input id="noteTitleInput" class="note-title" type="text" maxlength="120" data-i18n-ph="note.title" autocomplete="off" />
+      <textarea id="noteBodyInput" class="note-body" maxlength="20000" data-i18n-ph="note.body"></textarea>
+      <div class="note-foot"><span id="noteMeta"></span><span id="noteSaved"></span></div>
+    </div>
+  </div>
+
+  <input id="photoInput" type="file" accept="image/*" class="hidden" />
+
+  <!-- ===== MODAL RAPPEL ===== -->
+  <div id="reminderModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h3 data-i18n="rem.title"></h3>
+        <button data-act="close-modal" data-id="reminderModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <div id="reminderList" class="stack" style="gap:10px"></div>
+      <div class="actions" style="margin-top:14px">
+        <button type="button" data-act="close-modal" data-id="reminderModal" class="btn primary" data-i18n="rem.ok"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MODAL OBJECTIFS ===== -->
+  <div id="goalsModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h3 data-i18n="goals.title"></h3>
+        <button data-act="close-modal" data-id="goalsModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <div class="form">
+        <label class="field"><span><span data-i18n="goals.savings"></span> (<span class="cur-symbol">G</span>)</span>
+          <input type="number" id="goalSavingsInput" class="input" min="0" step="any" inputmode="decimal" data-i18n-ph="goals.savingsPh" />
+        </label>
+        <label class="field"><span><span data-i18n="goals.daily"></span> (<span class="cur-symbol">G</span>)</span>
+          <input type="number" id="goalDailyInput" class="input" min="0" step="any" inputmode="decimal" data-i18n-ph="goals.dailyPh" />
+        </label>
+        <div class="actions">
+          <button type="button" data-act="close-modal" data-id="goalsModal" class="btn" data-i18n="common.cancel"></button>
+          <button type="button" data-act="save-goals" class="btn primary" data-i18n="common.save"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MODAL PARAMÈTRES ===== -->
+  <div id="settingsModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h3 data-i18n="set.title"></h3>
+        <button data-act="close-modal" data-id="settingsModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <div class="form">
+        <label class="field"><span data-i18n="set.name"></span>
+          <div style="display:flex;gap:8px">
+            <input type="text" id="nameSettingInput" class="input" maxlength="40" autocomplete="given-name" />
+            <button type="button" data-act="save-name" class="btn primary" data-i18n="common.save"></button>
+          </div>
+        </label>
+        <div class="field"><span data-i18n="set.language"></span>
+          <div class="seg three" id="langSeg">
+            <button data-act="lang" data-id="ht">Kreyòl</button>
+            <button data-act="lang" data-id="en">English</button>
+            <button data-act="lang" data-id="fr">Français</button>
+          </div>
+        </div>
+        <label class="field"><span data-i18n="set.currency"></span>
+          <select id="currencySettingInput" class="select">
+            <option value="HTG" data-i18n="cur.HTG"></option>
+            <option value="USD" data-i18n="cur.USD"></option>
+            <option value="EUR" data-i18n="cur.EUR"></option>
+          </select>
+        </label>
+        <div class="field"><span><span data-i18n="set.budget"></span> (<span class="cur-symbol">G</span>)</span>
+          <div style="display:flex;gap:8px">
+            <input type="number" id="monthlyBudgetSettingInput" class="input" min="0" step="any" inputmode="decimal" />
+            <button data-act="save-budget" class="btn primary" data-i18n="common.validate"></button>
+          </div>
+        </div>
+        <div class="field"><span data-i18n="set.notif"></span>
+          <div class="notif-row">
+            <span class="st" id="notifStatus"></span>
+            <button class="btn sm" id="notifBtn" data-act="notif-enable" data-i18n="notif.enable"></button>
+          </div>
+          <p class="hint" style="margin-top:6px" data-i18n="notif.hint"></p>
+        </div>
+      </div>
+
+      <hr class="divider" />
+
+      <div class="form">
+        <div class="field"><span data-i18n="set.backup"></span>
+          <label class="field" style="margin-bottom:10px"><select id="reportRange" class="select">
+            <option value="month" data-i18n="range.month"></option>
+            <option value="30" selected data-i18n="range.30"></option>
+            <option value="90" data-i18n="range.90"></option>
+            <option value="all" data-i18n="range.all"></option>
+          </select></label>
+          <button id="pdfBtn" data-act="pdf" class="btn primary block"><i data-lucide="file-down"></i> <span data-i18n="set.pdf"></span></button>
+        </div>
+        <div class="grid-2" style="gap:8px">
+          <button data-act="json" class="btn"><i data-lucide="download"></i> <span data-i18n="set.json"></span></button>
+          <label class="btn" style="cursor:pointer"><i data-lucide="upload"></i> <span data-i18n="set.restore"></span>
+            <input type="file" id="importFileInput" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+        <p class="hint" data-i18n="set.pdfHint"></p>
+        <button data-act="reset" class="btn danger block" style="border-color:transparent" data-i18n="set.reset"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pwaGuideModal" class="modal" aria-hidden="true">
+    <div class="sheet pwa-guide-sheet" role="dialog" aria-modal="true" aria-labelledby="pwaGuideTitle" aria-describedby="pwaGuideIntro">
+      <div class="sheet-head">
+        <h3 id="pwaGuideTitle" data-i18n="pwa.title"></h3>
+        <button data-act="close-modal" data-id="pwaGuideModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button>
+      </div>
+      <p class="pwa-guide-intro" id="pwaGuideIntro" data-i18n="pwa.intro"></p>
+      <div class="pwa-guide-steps">
+        <section class="pwa-guide-step">
+          <h4><i data-lucide="smartphone"></i><span data-i18n="pwa.iosTitle"></span></h4>
+          <p data-i18n="pwa.iosSteps"></p>
+        </section>
+        <section class="pwa-guide-step">
+          <h4><i data-lucide="smartphone"></i><span data-i18n="pwa.androidTitle"></span></h4>
+          <p data-i18n="pwa.androidSteps"></p>
+        </section>
+      </div>
+      <p class="pwa-guide-note" data-i18n="pwa.secure"></p>
+      <p class="pwa-guide-note" data-i18n="pwa.data"></p>
+      <div class="actions" style="margin-top:16px">
+        <button id="pwaGuideDone" type="button" data-act="close-modal" data-id="pwaGuideModal" class="btn primary block" data-i18n="pwa.done"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirmModal" class="modal" aria-hidden="true">
+    <div class="sheet confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" aria-describedby="confirmMessage">
+      <div class="sheet-head">
+        <h3 id="confirmModalTitle" data-i18n="confirm.title"></h3>
+      </div>
+      <p id="confirmMessage" class="confirm-message"></p>
+      <div class="actions" style="margin-top:18px">
+        <button id="confirmCancel" type="button" data-act="confirm-cancel" class="btn" data-i18n="common.cancel"></button>
+        <button id="confirmAccept" type="button" data-act="confirm-accept" class="btn primary" data-i18n="common.confirm"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite">
+    <span id="toastMessage"></span>
+    <button id="toastAction" class="hidden"></button>
+  </div>
+</body>
+</html>
