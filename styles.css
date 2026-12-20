@@ -420,6 +420,7 @@ body.note-editing .tabbar { display: none; }
 }
 .modal.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.25s var(--ease), visibility 0s; }
 .sheet {
+  position: relative;
   width: 100%; max-width: 460px; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg); border: 1px solid var(--border); border-radius: 18px 18px 0 0; padding: 20px 20px calc(20px + var(--safe-b));
   box-shadow: var(--shadow);
@@ -428,12 +429,18 @@ body.note-editing .tabbar { display: none; }
   touch-action: pan-y;
 }
 .modal.open .sheet { transform: none; opacity: 1; }
+.sheet.dragging { transition: none; }
 @media (min-width: 640px) {
   .modal { align-items: center; padding: 20px; }
   .sheet { border-radius: 16px; }
 }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.sheet-head { position: relative; display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding-top: 10px; touch-action: none; user-select: none; }
+.sheet-head::before { content: ''; position: absolute; top: 0; left: 50%; width: 34px; height: 4px; border-radius: 99px; background: var(--text-3); opacity: 0.55; transform: translateX(-50%); }
 .sheet-head h3 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+@media (min-width: 640px) {
+  .sheet-head { padding-top: 0; touch-action: auto; user-select: auto; }
+  .sheet-head::before { display: none; }
+}
 .confirm-message { margin: 0; color: var(--muted); line-height: 1.55; }
 .name-sheet > .hint { margin: -4px 0 12px; }
 .pwa-guide-sheet { max-height: 88dvh; }

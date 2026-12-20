@@ -258,6 +258,13 @@ function applyTheme(isDark) {
   $('theme-meta').setAttribute('content', isDark ? '#0C0D0F' : '#F4F5F6');
 }
 
+function followSystemTheme(event) {
+  try { if (localStorage.getItem('theme')) return; } catch (e) { /* follow the device when storage is unavailable */ }
+  const isDark = event ? event.matches : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.classList.toggle('dark', isDark);
+  $('theme-meta').setAttribute('content', isDark ? '#0C0D0F' : '#F4F5F6');
+}
+
 function toggleTheme(originEl) {
   const root = document.documentElement;
   if (root.classList.contains('theme-switching')) return;
@@ -330,6 +337,9 @@ function openModal(id) {
   if (!el) return;
   lockScroll();
   safeCreateIcons();
+  el.querySelector('.sheet')?.style.removeProperty('transform');
+  el.querySelector('.sheet')?.classList.remove('dragging');
+  el.style.removeProperty('--sheet-drag-progress');
   el.classList.add('open');
   el.setAttribute('aria-hidden', 'false');
   if (window.matchMedia('(pointer: fine)').matches) {
@@ -385,6 +395,41 @@ document.addEventListener('keydown', (e) => {
   const open = document.querySelectorAll('.modal.open');
   if (open.length) closeModal(open[open.length - 1].id);
 });
+
+let modalDrag = null;
+document.addEventListener('pointerdown', (e) => {
+  const handle = e.target.closest('.sheet-head');
+  const modal = handle?.closest('.modal.open');
+  const sheet = handle?.closest('.sheet');
+  if (!window.matchMedia('(max-width: 639px)').matches || !modal || !sheet || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  modalDrag = { pointerId: e.pointerId, startY: e.clientY, lastY: e.clientY, lastAt: performance.now(), velocity: 0, modal, sheet };
+  sheet.classList.add('dragging');
+});
+document.addEventListener('pointermove', (e) => {
+  if (!modalDrag || e.pointerId !== modalDrag.pointerId) return;
+  const now = performance.now();
+  const delta = e.clientY - modalDrag.startY;
+  const translateY = delta > 0 ? delta : Math.max(-28, delta * 0.25);
+  const elapsed = Math.max(1, now - modalDrag.lastAt);
+  modalDrag.velocity = (e.clientY - modalDrag.lastY) / elapsed;
+  modalDrag.lastY = e.clientY;
+  modalDrag.lastAt = now;
+  modalDrag.sheet.style.transform = `translateY(${translateY}px)`;
+  modalDrag.modal.style.setProperty('--sheet-drag-progress', String(Math.min(0.7, Math.max(0, delta / 420))));
+});
+function finishModalDrag(e) {
+  if (!modalDrag || (e && e.pointerId !== modalDrag.pointerId)) return;
+  const { startY, lastY, velocity, modal, sheet } = modalDrag;
+  const delta = lastY - startY;
+  const shouldClose = delta > 110 || (delta > 60 && velocity > 0.8);
+  modalDrag = null;
+  sheet.classList.remove('dragging');
+  modal.style.removeProperty('--sheet-drag-progress');
+  if (shouldClose) closeModal(modal.id);
+  else sheet.style.transform = '';
+}
+document.addEventListener('pointerup', finishModalDrag);
+document.addEventListener('pointercancel', finishModalDrag);
 
 /* ---------- Onglets ---------- */
 const TABS = ['bilan', 'habits', 'plan', 'expenses', 'notes'];
@@ -693,7 +738,6 @@ function handlePlanSubmit(e) {
   setPlanDate(date);
   renderAll();
   closeModal('planModal');
-  if (alert >= 0) requestNotifPermission();
   checkReminders();
 }
 
@@ -826,7 +870,8 @@ async function requestNotifPermission() {
 
 async function systemNotify(p) {
   if (!notifSupported() || Notification.permission !== 'granted') return;
-  const body = p.allDay ? t('rem.allDay') : planMeta(p);
+  const reminder = `${p.title} · ${p.allDay ? t('rem.allDay') : planMeta(p)}`;
+  const body = db.name ? t('notif.personal', { name: db.name, message: reminder }) : reminder;
   const opts = { body, icon: './icon-192.png', badge: './icon-192.png', tag: 'space-' + p.id, data: { url: './index.html' } };
   try {
     const reg = 'serviceWorker' in navigator
@@ -1775,6 +1820,10 @@ function checkDayRollover() {
 
 function init() {
   loadDb();
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+  followSystemTheme(systemTheme);
+  if (systemTheme.addEventListener) systemTheme.addEventListener('change', followSystemTheme);
+  else if (systemTheme.addListener) systemTheme.addListener(followSystemTheme);
   resetUi();
   applyI18n();
   buildIconPickers();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'space-cache-v18';
+const CACHE_NAME = 'space-cache-v19';
 
 // Fichye lokal yo: DWE antre nan cache la (si youn manke, SW pa enstale).
 const LOCAL_ASSETS = [
