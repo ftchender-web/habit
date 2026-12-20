@@ -244,7 +244,7 @@ function saveDb() {
 
 /* ---------- Épargne : dépôts moins retraits (dépenses payées avec l'épargne) ---------- */
 const paidFromSavings = (e) => !isSaving(e) && e.fromSavings === true;
-const budgetExpenses = () => db.expenses.filter((e) => !isSaving(e) && !e.fromSavings);
+const budgetExpenses = () => db.expenses.filter((e) => !isSaving(e));
 function savingsBalance(excludeId) {
   const deposits = sum(db.expenses.filter((e) => isSaving(e) && e.id !== excludeId));
   const withdrawals = sum(db.expenses.filter((e) => paidFromSavings(e) && e.id !== excludeId));
@@ -406,6 +406,7 @@ function positionTabIndicator(instant) {
 
 function switchTab(name) {
   if (!TABS.includes(name)) return;
+  if (ui.noteId && name !== 'notes') closeNoteEditor();
   const changed = ui.tab !== name;
   ui.tab = name;
   document.querySelectorAll('.panel').forEach((p) => {
@@ -951,6 +952,7 @@ function renderNoteHeader() {
 }
 
 function openNote(id) {
+  if (ui.tab !== 'notes') switchTab('notes');
   ui.noteId = id || null;
   const n = currentNote();
   $('noteTitleInput').value = n ? n.title : '';
@@ -960,10 +962,14 @@ function openNote(id) {
   $('notePinBtn').classList.toggle('on', n ? n.pinned : false);
   $('noteIconWrap').classList.add('hidden');
   $('noteSaved').textContent = '';
+  $('notesListView').classList.add('hidden');
+  $('noteEditorView').classList.remove('hidden');
+  $('noteEditorView').setAttribute('aria-hidden', 'false');
+  document.body.classList.add('note-editing');
   renderNoteHeader();
   renderNotePhoto();
-  openModal('noteModal');
-  if (!n) setTimeout(() => $('noteTitleInput').focus({ preventScroll: true }), 300);
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (!n) setTimeout(() => $('noteTitleInput').focus({ preventScroll: true }), 100);
 }
 
 let noteTimer = null;
@@ -985,14 +991,20 @@ function handleNoteInput() {
   noteTimer = setTimeout(saveNoteNow, 350);
 }
 
-modalCloseHooks.noteModal = () => {
+function closeNoteEditor() {
   clearTimeout(noteTimer);
   const n = currentNote();
   if (n && !n.title.trim() && !n.body.trim()) db.notes = db.notes.filter((x) => x.id !== n.id);
   ui.noteId = null;
+  if (document.activeElement && $('noteEditorView').contains(document.activeElement)) document.activeElement.blur();
+  document.body.classList.remove('note-editing');
+  $('notesListView').classList.remove('hidden');
+  $('noteEditorView').classList.add('hidden');
+  $('noteEditorView').setAttribute('aria-hidden', 'true');
   saveDb();
   renderAll();
-};
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
 
 function toggleNotePin() {
   const n = ensureNote();
@@ -1003,8 +1015,7 @@ function toggleNotePin() {
 }
 function deleteCurrentNote() {
   const id = ui.noteId;
-  ui.noteId = null;
-  closeModal('noteModal');
+  closeNoteEditor();
   if (id) deleteWithUndo('notes', id, t('note.deleted'));
 }
 
@@ -1652,6 +1663,7 @@ const ACTIONS = {
   'quick-note': () => { closeModal('quickModal'); openNote(); },
   'note-new': () => openNote(),
   'note-open': (id) => openNote(id),
+  'note-back': () => closeNoteEditor(),
   'note-pin': () => toggleNotePin(),
   'note-delete': () => deleteCurrentNote(),
   'note-icon-toggle': () => $('noteIconWrap').classList.toggle('hidden'),

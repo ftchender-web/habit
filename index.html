@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" class="dark">
+<html lang="fr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -15,12 +15,12 @@
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
 
-  <!-- Thème appliqué avant le premier rendu (sombre par défaut) -->
+  <!-- Thème système appliqué avant le premier rendu -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem('theme'); } catch (e) {}
-      var dark = t ? t === 'dark' : true;
+      var dark = t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
       document.documentElement.classList.toggle('dark', dark);
       document.getElementById('theme-meta').setAttribute('content', dark ? '#0C0D0F' : '#F4F5F6');
     })();
@@ -293,15 +293,40 @@
 
     <!-- ===== NOTES ===== -->
     <section id="tab-notes" class="panel">
-      <div class="page-head">
-        <div>
-          <h2><span class="page-ico"><i data-lucide="sticky-note"></i></span><span data-i18n="notes.title"></span></h2>
-          <p data-i18n="notes.sub"></p>
+      <div id="notesListView">
+        <div class="page-head">
+          <div>
+            <h2><span class="page-ico"><i data-lucide="sticky-note"></i></span><span data-i18n="notes.title"></span></h2>
+            <p data-i18n="notes.sub"></p>
+          </div>
+          <button data-act="note-new" class="btn primary"><i data-lucide="plus"></i> <span data-i18n="common.newF"></span></button>
         </div>
-        <button data-act="note-new" class="btn primary"><i data-lucide="plus"></i> <span data-i18n="common.newF"></span></button>
+        <label class="search"><i data-lucide="search"></i><input id="noteSearch" type="search" data-i18n-ph="notes.search" autocomplete="off" /></label>
+        <div id="notesList"></div>
       </div>
-      <label class="search"><i data-lucide="search"></i><input id="noteSearch" type="search" data-i18n-ph="notes.search" autocomplete="off" /></label>
-      <div id="notesList"></div>
+      <div id="noteEditorView" class="note-editor-page hidden" aria-hidden="true">
+        <div class="note-head">
+          <div class="note-leading">
+            <button data-act="note-icon-toggle" class="tile" id="noteIconTile" data-i18n-aria="common.icon"></button>
+            <button data-act="note-back" class="note-back" data-i18n-aria="note.back"><i data-lucide="arrow-left"></i><span data-i18n="notes.title"></span></button>
+          </div>
+          <div class="acts">
+            <button data-act="note-photo" class="icon-btn" data-i18n-aria="note.photo"><i data-lucide="image-plus"></i></button>
+            <button data-act="note-pin" class="icon-btn" id="notePinBtn"><i data-lucide="pin"></i></button>
+            <button data-act="note-delete" class="icon-btn del" data-i18n-aria="common.delete"><i data-lucide="trash-2"></i></button>
+          </div>
+        </div>
+        <div id="noteIconWrap" class="note-icon-pick hidden">
+          <input type="hidden" id="noteIconInput" />
+          <input type="hidden" id="noteIconColorInput" value="none" />
+          <div class="icon-picker" data-input="noteIconInput"></div>
+          <div class="field" style="margin-top:12px"><span data-i18n="field.iconColor"></span><div class="icon-color-swatches" data-icon-color-input="noteIconColorInput"></div></div>
+        </div>
+        <div class="photo-prev hidden" id="notePhotoPrev" style="margin-bottom:10px"><img alt="" /><button type="button" data-act="note-photo-remove" data-i18n-aria="common.delete"><i data-lucide="x"></i></button></div>
+        <input id="noteTitleInput" class="note-title" type="text" maxlength="120" data-i18n-ph="note.title" autocomplete="off" />
+        <textarea id="noteBodyInput" class="note-body" maxlength="20000" data-i18n-ph="note.body"></textarea>
+        <div class="note-foot"><span id="noteMeta"></span><span id="noteSaved"></span></div>
+      </div>
     </section>
   </main>
 
@@ -464,31 +489,6 @@
           <button type="submit" class="btn primary" id="expenseSubmitBtn"></button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- ===== MODAL NOTE (éditeur) ===== -->
-  <div id="noteModal" class="modal" aria-hidden="true">
-    <div class="sheet tall" role="dialog" aria-modal="true">
-      <div class="note-head">
-        <button data-act="note-icon-toggle" class="tile" id="noteIconTile" data-i18n-aria="common.icon"></button>
-        <div class="acts">
-          <button data-act="note-photo" class="icon-btn" data-i18n-aria="note.photo"><i data-lucide="image-plus"></i></button>
-          <button data-act="note-pin" class="icon-btn" id="notePinBtn"><i data-lucide="pin"></i></button>
-          <button data-act="note-delete" class="icon-btn del" data-i18n-aria="common.delete"><i data-lucide="trash-2"></i></button>
-          <button data-act="close-modal" data-id="noteModal" class="icon-btn" data-i18n-aria="common.close"><i data-lucide="check"></i></button>
-        </div>
-      </div>
-      <div id="noteIconWrap" class="note-icon-pick hidden">
-        <input type="hidden" id="noteIconInput" />
-        <input type="hidden" id="noteIconColorInput" value="none" />
-        <div class="icon-picker" data-input="noteIconInput"></div>
-        <div class="field" style="margin-top:12px"><span data-i18n="field.iconColor"></span><div class="icon-color-swatches" data-icon-color-input="noteIconColorInput"></div></div>
-      </div>
-      <div class="photo-prev hidden" id="notePhotoPrev" style="margin-bottom:10px"><img alt="" /><button type="button" data-act="note-photo-remove" data-i18n-aria="common.delete"><i data-lucide="x"></i></button></div>
-      <input id="noteTitleInput" class="note-title" type="text" maxlength="120" data-i18n-ph="note.title" autocomplete="off" />
-      <textarea id="noteBodyInput" class="note-body" maxlength="20000" data-i18n-ph="note.body"></textarea>
-      <div class="note-foot"><span id="noteMeta"></span><span id="noteSaved"></span></div>
     </div>
   </div>
 
