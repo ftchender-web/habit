@@ -433,6 +433,7 @@ document.addEventListener('pointercancel', finishModalDrag);
 
 /* ---------- Onglets ---------- */
 const TABS = ['bilan', 'habits', 'plan', 'expenses', 'notes'];
+let tabTransitionTimer = null;
 
 // Le disque translucide se place sur l'onglet actif, d'une pastille à l'autre.
 function positionTabIndicator(instant) {
@@ -453,20 +454,39 @@ function switchTab(name) {
   if (!TABS.includes(name)) return;
   if (ui.noteId && name !== 'notes') closeNoteEditor();
   const changed = ui.tab !== name;
+  const previous = ui.tab;
+  const oldPanel = document.querySelector('.panel.active');
+  clearTimeout(tabTransitionTimer);
+  document.querySelectorAll('.panel').forEach((panel) => {
+    panel.classList.remove('entering', 'leaving');
+    panel.style.removeProperty('--tab-direction');
+  });
   ui.tab = name;
   document.querySelectorAll('.panel').forEach((p) => {
     const on = p.id === `tab-${name}`;
-    if (on && !p.classList.contains('active')) {
-      p.classList.add('active', 'entering');
-      setTimeout(() => p.classList.remove('entering'), 900);
-    } else if (!on) {
-      p.classList.remove('active', 'entering');
-    }
+    p.classList.toggle('active', on);
+    p.setAttribute('aria-hidden', String(!on));
+    p.inert = !on;
   });
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('is-active', b.dataset.id === name));
   positionTabIndicator();
-  if (changed) renderAll();
-  window.scrollTo({ top: 0, behavior: changed ? 'smooth' : 'auto' });
+  if (!changed) return;
+  renderAll();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const direction = TABS.indexOf(name) > TABS.indexOf(previous) ? 1 : -1;
+    const nextPanel = $(`tab-${name}`);
+    nextPanel.style.setProperty('--tab-direction', direction);
+    nextPanel.classList.add('entering');
+    if (oldPanel && oldPanel !== nextPanel) {
+      oldPanel.style.setProperty('--tab-direction', direction);
+      oldPanel.classList.add('leaving');
+    }
+    tabTransitionTimer = setTimeout(() => {
+      nextPanel.classList.remove('entering');
+      if (oldPanel) oldPanel.classList.remove('leaving');
+    }, 320);
+  }
 }
 
 /* ---------- Sélecteur d'icônes ---------- */
