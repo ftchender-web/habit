@@ -7,6 +7,8 @@
 const STORAGE_KEY = 'mon_espace_db_v1';
 const PROFILE_NAME_KEY = 'space_profile_name_v1';
 const PWA_GUIDE_KEY = 'space_pwa_install_guide_seen_v1';
+const PUSH_INSTALLATION_KEY = 'space_push_installation_v1';
+const PUSH_PROMPT_SEEN_KEY = 'space_push_prompt_seen_v1';
 const CURRENCIES = { HTG: 'G', USD: '$', EUR: '€' };
 const HABIT_CATS = ['Santé', 'Productivité', 'Apprentissage', 'Personnel'];
 const EXPENSE_CATS = ['Nourriture', 'Transport', 'Factures', 'Loisirs', 'Autre'];
@@ -111,7 +113,7 @@ function defaultDb() {
 
 /* Nettoie n'importe quelle donnée (stockage local ou fichier importé) :
    types forcés, ids limités à [A-Za-z0-9_-], dates/montants valides, icônes connues. */
-function sanitizeDb(raw) {
+function sanitizeDb(raw, preservePushState = true) {
   raw = raw && typeof raw === 'object' ? raw : {};
   const out = defaultDb();
   const str = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -164,7 +166,8 @@ function sanitizeDb(raw) {
     const alert = valid.includes(Number(p.alert)) ? Number(p.alert) : -1;
     out.plans.push({
       id: cleanId(p.id, used), date: p.date, title, icon: icon(p.icon, DEFAULT_PLAN_ICON), iconColor: iconColor(p.iconColor), color: COLOR_KEYS.includes(p.color) ? p.color : 'k1',
-      allDay, time: allDay ? '' : time, endTime, alert, done: p.done === true, notified: p.notified === true
+      allDay, time: allDay ? '' : time, endTime, alert, done: p.done === true, notified: p.notified === true,
+      pushScheduled: preservePushState && p.pushScheduled === true
     });
   }
 
@@ -356,6 +359,7 @@ function closeModal(id) {
   if (modalCloseHooks[id]) modalCloseHooks[id]();
   unlockScroll();
   if (pwaGuidePending) maybeShowPwaGuide();
+  if (pushPromptPending) maybeShowPushPrompt();
 }
 
 let confirmResolver = null;
@@ -597,11 +601,17 @@ function deleteWithUndo(list, id, label) {
   const idx = db[list].findIndex((x) => x.id === id);
   if (idx < 0) return;
   const [item] = db[list].splice(idx, 1);
+  if (list === 'plans') void syncPlanReminder(item, true);
   saveDb();
   renderAll();
   showToast(label, {
     label: t('common.undo'),
-    fn: () => { db[list].splice(Math.min(idx, db[list].length), 0, item); saveDb(); renderAll(); }
+    fn: () => {
+      db[list].splice(Math.min(idx, db[list].length), 0, item);
+      if (list === 'plans') void syncPlanReminder(item);
+      saveDb();
+      renderAll();
+    }
   });
 }
 
@@ -728,10 +738,16 @@ function handlePlanSubmit(e) {
 
   if (id) {
     const p = db.plans.find((x) => x.id === id);
-    if (p) Object.assign(p, { title, date, allDay, time, endTime, alert, icon, iconColor, color, notified: false });
+    if (p) {
+      const hadPushReminder = p.pushScheduled;
+      Object.assign(p, { title, date, allDay, time, endTime, alert, icon, iconColor, color, notified: false, pushScheduled: false });
+      void syncPlanReminder(p, hadPushReminder && !pushEnabled);
+    }
     showToast(t('common.saved'));
   } else {
-    db.plans.push({ id: 'p_' + uid(), date, title, icon, iconColor, color, allDay, time, endTime, alert, done: false, notified: false });
+    const plan = { id: 'p_' + uid(), date, title, icon, iconColor, color, allDay, time, endTime, alert, done: false, notified: false, pushScheduled: false };
+    db.plans.push(plan);
+    void syncPlanReminder(plan);
     showToast(t('plan.added'));
   }
   saveDb();
@@ -745,6 +761,8 @@ function togglePlan(id) {
   const p = db.plans.find((x) => x.id === id);
   if (!p) return;
   p.done = !p.done;
+  if (!p.done) { p.notified = false; p.pushScheduled = false; }
+  void syncPlanReminder(p);
   saveDb();
   ui.pop = id;
   renderAll();
@@ -845,6 +863,58 @@ function handleQuickPlan(e) {
 
 /* ---------- Rappels (notifications) ---------- */
 const notifSupported = () => 'Notification' in window;
+let pushConfigPromise = null;
+let pushConfig = null;
+let pushConfigFailed = false;
+let pushEnabled = false;
+let pushPromptPending = false;
+let pushSetupRunning = false;
+
+function isStandaloneApp() {
+  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+
+function getPushInstallationId() {
+  let id = localStorage.getItem(PUSH_INSTALLATION_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(PUSH_INSTALLATION_KEY, id);
+  }
+  return id;
+}
+
+function loadPushConfig() {
+  if (!pushConfigPromise) {
+    pushConfigPromise = fetch('/api/notifications/config', { cache: 'no-store' }).then(async (response) => {
+      if (!response.ok) throw new Error(`Notification configuration returned HTTP ${response.status}.`);
+      pushConfig = await response.json();
+      pushConfigFailed = false;
+      return pushConfig;
+    }).catch((error) => {
+      pushConfigPromise = null;
+      pushConfigFailed = true;
+      throw error;
+    });
+  }
+  return pushConfigPromise;
+}
+
+async function pushApi(path, body, method = 'POST') {
+  const response = await fetch(`/api/notifications/${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || `Notification request returned HTTP ${response.status}.`);
+  return result;
+}
+
+function decodeVapidKey(value) {
+  const padding = '='.repeat((4 - value.length % 4) % 4);
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+}
 
 function updateNotifStatus() {
   const st = $('notifStatus');
@@ -852,20 +922,159 @@ function updateNotifStatus() {
   if (!st || !btn) return;
   let label, canEnable = false;
   if (!notifSupported()) label = t('notif.unsupported');
-  else if (Notification.permission === 'granted') label = t('notif.on');
+  else if (pushConfigFailed) { label = t('notif.unavailable'); canEnable = true; }
+  else if (!pushConfig) label = t('notif.loading');
   else if (Notification.permission === 'denied') label = t('notif.blocked');
-  else { label = '—'; canEnable = true; }
+  else if (pushEnabled && Notification.permission === 'granted') label = t('notif.on');
+  else if (!pushConfig.enabled && Notification.permission === 'granted') label = t('notif.localOnly');
+  else if (!pushConfig.enabled) { label = t('notif.unavailable'); canEnable = true; }
+  else { label = t('notif.off'); canEnable = true; }
   st.textContent = label;
   btn.classList.toggle('hidden', !canEnable);
+  btn.disabled = pushSetupRunning;
 }
 
 async function requestNotifPermission() {
   if (!notifSupported()) return 'unsupported';
   if (Notification.permission === 'default') {
-    try { await Notification.requestPermission(); } catch (e) { /* ignore */ }
+    await Notification.requestPermission();
   }
   updateNotifStatus();
   return Notification.permission;
+}
+
+async function enablePushNotifications() {
+  if (pushSetupRunning) return;
+  pushSetupRunning = true;
+  updateNotifStatus();
+  try {
+    if (!notifSupported() || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      showToast(t('notif.unsupported'));
+      return;
+    }
+
+    const permission = await requestNotifPermission();
+    if (permission !== 'granted') {
+      showToast(permission === 'denied' ? t('notif.blocked') : t('toast.notifOff'));
+      return;
+    }
+
+    let config;
+    try { config = pushConfig || await loadPushConfig(); }
+    catch (error) {
+      console.error('Push service configuration is unavailable:', error);
+      showToast(t('notif.localOnly'));
+      return;
+    }
+    if (!config.enabled || !config.publicKey) {
+      showToast(t('notif.localOnly'));
+      return;
+    }
+
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeVapidKey(config.publicKey)
+      });
+    }
+    const installationId = getPushInstallationId();
+    await pushApi('subscribe', { installationId, subscription: subscription.toJSON() }, 'PUT');
+    pushEnabled = true;
+    localStorage.setItem(PUSH_PROMPT_SEEN_KEY, '1');
+    await syncAllPushReminders();
+    showToast(t('toast.notifOn'));
+    if ($('pushPromptModal').classList.contains('open')) closeModal('pushPromptModal');
+  } catch (error) {
+    console.error('Unable to enable push notifications:', error);
+    showToast(t('notif.failed'));
+  } finally {
+    pushSetupRunning = false;
+    updateNotifStatus();
+  }
+}
+
+async function syncPlanReminder(plan, forceCancel = false, quiet = false) {
+  if (!plan || (!pushEnabled && !plan.pushScheduled)) return false;
+  const shouldCancel = forceCancel || plan.done || plan.alert < 0 || plan.notified || reminderAt(plan) <= Date.now();
+  try {
+    const config = pushConfig || await loadPushConfig();
+    if (!config.enabled) {
+      if (shouldCancel) plan.pushScheduled = false;
+      return false;
+    }
+    const installationId = getPushInstallationId();
+    if (shouldCancel) {
+      await pushApi('reminder', { installationId, action: 'cancel', reminderId: plan.id });
+      plan.pushScheduled = false;
+    } else if (pushEnabled) {
+      const reminder = `${plan.title} · ${plan.allDay ? t('rem.allDay') : planMeta(plan)}`;
+      await pushApi('reminder', {
+        installationId,
+        action: 'upsert',
+        reminder: {
+          id: plan.id,
+          title: plan.title,
+          body: db.name ? t('notif.personal', { name: db.name, message: reminder }) : reminder,
+          fireAt: reminderAt(plan)
+        }
+      });
+      plan.pushScheduled = true;
+    }
+    if (db.plans.includes(plan)) saveDb();
+    return true;
+  } catch (error) {
+    console.error(`Unable to sync reminder ${plan.id}:`, error);
+    if (!quiet) showToast(t('notif.scheduleFail'));
+    return false;
+  }
+}
+
+async function syncAllPushReminders() {
+  let failed = false;
+  for (const plan of db.plans) {
+    if (plan.done || plan.alert < 0 || plan.notified || reminderAt(plan) <= Date.now()) {
+      if (plan.pushScheduled && !(await syncPlanReminder(plan, true, true))) failed = true;
+      continue;
+    }
+    if (!plan.pushScheduled && !(await syncPlanReminder(plan, false, true))) failed = true;
+  }
+  if (failed) showToast(t('notif.scheduleFail'));
+  saveDb();
+}
+
+async function initializePushNotifications() {
+  try {
+    const config = await loadPushConfig();
+    if (config.enabled && notifSupported() && 'serviceWorker' in navigator && 'PushManager' in window &&
+        Notification.permission === 'granted') {
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        await pushApi('subscribe', {
+          installationId: getPushInstallationId(),
+          subscription: subscription.toJSON()
+        }, 'PUT');
+        pushEnabled = true;
+        await syncAllPushReminders();
+      }
+    }
+    if (config.enabled && notifSupported() && Notification.permission === 'default' && isStandaloneApp() &&
+        localStorage.getItem(PUSH_PROMPT_SEEN_KEY) !== '1') pushPromptPending = true;
+  } catch (error) {
+    console.error('Unable to initialize push notifications:', error);
+  }
+  updateNotifStatus();
+  maybeShowPushPrompt();
+}
+
+function maybeShowPushPrompt() {
+  if (!pushPromptPending || !pushConfig?.enabled || !isStandaloneApp() ||
+      Notification.permission !== 'default' || localStorage.getItem(PUSH_PROMPT_SEEN_KEY) === '1') return;
+  if ($('splash') || document.querySelector('.modal.open')) return;
+  pushPromptPending = false;
+  openModal('pushPromptModal');
 }
 
 async function systemNotify(p) {
@@ -899,7 +1108,10 @@ function checkReminders() {
     if (now < at) continue;
     p.notified = true;
     changed = true;
-    if (now - at < 48 * 3600 * 1000) { pendingReminders.push(p.id); systemNotify(p); }
+    if (now - at < 48 * 3600 * 1000) {
+      pendingReminders.push(p.id);
+      if (!p.pushScheduled) systemNotify(p);
+    }
   }
   if (changed) { saveDb(); renderAll(); }
   if (pendingReminders.length && !document.querySelector('.modal.open')) showReminderModal();
@@ -1423,6 +1635,10 @@ function saveName(value) {
   db.name = name;
   writeProfileName(name);
   saveDb();
+  if (pushEnabled) {
+    db.plans.forEach((plan) => { if (!plan.done && plan.alert >= 0 && !plan.notified) plan.pushScheduled = false; });
+    void syncAllPushReminders();
+  }
   renderDashboard();
   $('nameSettingInput').value = name;
   return true;
@@ -1450,7 +1666,8 @@ function changeLanguage(code) {
 }
 
 function exportDataJSON() {
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  const exportDb = { ...db, plans: db.plans.map(({ pushScheduled, ...plan }) => plan) };
+  const blob = new Blob([JSON.stringify(exportDb, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -1475,14 +1692,20 @@ function importDataJSON(event) {
         return;
       }
       if (!(await confirmInApp(t('confirm.import')))) return;
-      db = sanitizeDb(parsed);
+      let cancellationFailed = false;
+      for (const plan of db.plans.filter((item) => item.pushScheduled)) {
+        if (!(await syncPlanReminder(plan, true, true))) cancellationFailed = true;
+      }
+      db = sanitizeDb(parsed, false);
       db.name = readProfileName() || db.name;
       saveDb();
+      if (pushEnabled) await syncAllPushReminders();
       resetUi();
       renderSettings();
       renderAll();
       closeModal('settingsModal');
       showToast(t('toast.restored'));
+      if (cancellationFailed) showToast(t('notif.scheduleFail'));
     } catch (err) {
       showToast(t('toast.badJson'));
     }
@@ -1676,7 +1899,7 @@ const ACTIONS = {
   'cal-next': () => { ui.calMonth = shiftMonth(ui.calMonth, 1); renderPlan(); safeCreateIcons(); },
   'rem-done': (id, el) => {
     const p = db.plans.find((x) => x.id === id);
-    if (p) { p.done = true; saveDb(); renderAll(); }
+    if (p) { p.done = true; void syncPlanReminder(p); saveDb(); renderAll(); }
     const row = el.closest('.reminder-item');
     if (row) row.remove();
     if (!$('reminderList').children.length) closeModal('reminderModal');
@@ -1720,10 +1943,8 @@ const ACTIONS = {
   'mood-save': () => saveMoodNote(),
   'mood-view': () => { if (ui.moodSavedNoteId) openNote(ui.moodSavedNoteId); },
   'pick-color': (id) => setPlanColor(id),
-  'notif-enable': async () => {
-    const perm = await requestNotifPermission();
-    showToast(perm === 'granted' ? t('toast.notifOn') : t('toast.notifOff'));
-  },
+  'notif-enable': () => enablePushNotifications(),
+  'notif-dismiss': () => closeModal('pushPromptModal'),
   pdf: () => generateReport($('reportRange').value),
   json: () => exportDataJSON(),
   reset: () => resetData(),
@@ -1772,6 +1993,11 @@ modalCloseHooks.pwaGuideModal = () => {
   } catch (error) {
     console.error('Unable to save PWA installation guide status.', error);
   }
+};
+modalCloseHooks.pushPromptModal = () => {
+  pushPromptPending = false;
+  try { localStorage.setItem(PUSH_PROMPT_SEEN_KEY, '1'); }
+  catch (error) { console.error('Unable to save notification prompt status.', error); }
 };
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -1863,13 +2089,14 @@ function init() {
   positionTabIndicator(true);
   window.addEventListener('resize', () => positionTabIndicator(true));
   window.addEventListener('orientationchange', () => positionTabIndicator(true));
+  void initializePushNotifications();
   runSplash();
 }
 
 // Écran d'accueil : on attend la police (max 1,2 s) puis on le retire en fondu.
 function runSplash() {
   const splash = $('splash');
-  if (!splash) { checkReminders(); maybeShowPwaGuide(); return; }
+  if (!splash) { checkReminders(); maybeShowPwaGuide(); maybeShowPushPrompt(); return; }
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const minShow = reduced ? 500 : 2100;
   const fonts = document.fonts && document.fonts.load ? Promise.race([document.fonts.load('800 26px Montserrat'), new Promise((r) => setTimeout(r, 1200))]) : Promise.resolve();
@@ -1877,7 +2104,7 @@ function runSplash() {
   Promise.all([fonts, new Promise((r) => setTimeout(r, minShow))]).then(() => {
     splash.classList.add('out');
     document.body.style.overflow = '';
-    setTimeout(() => { splash.remove(); checkReminders(); maybeShowPwaGuide(); }, 800);
+    setTimeout(() => { splash.remove(); checkReminders(); maybeShowPwaGuide(); maybeShowPushPrompt(); }, 800);
   });
 }
 

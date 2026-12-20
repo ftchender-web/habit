@@ -1,4 +1,4 @@
-const CACHE_NAME = 'space-cache-v21';
+const CACHE_NAME = 'space-cache-v22';
 
 // Fichye lokal yo: DWE antre nan cache la (si youn manke, SW pa enstale).
 const LOCAL_ASSETS = [
@@ -58,19 +58,39 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+// Les rappels programmés arrivent même quand l'application est fermée.
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { body: event.data ? event.data.text() : '' };
+  }
+  const url = new URL(payload.url || '/', self.location.origin);
+  const target = url.origin === self.location.origin ? url.href : self.location.origin;
+  event.waitUntil(self.registration.showNotification(payload.title || 'Space', {
+    body: payload.body || '',
+    icon: './icon-192.png',
+    badge: './icon-192.png',
+    tag: payload.tag || 'space-reminder',
+    data: { url: target }
+  }));
+});
+
 // Un clic sur une notification de rappel ramène l'utilisateur dans l'application.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of list) { if ('focus' in c) return c.focus(); }
-    return self.clients.openWindow('./index.html');
+    return self.clients.openWindow(event.notification.data?.url || './index.html');
   })());
 });
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || !req.url.startsWith('http')) return;
+  if (new URL(req.url).pathname.startsWith('/api/')) return;
 
   const isNav = req.mode === 'navigate';
 

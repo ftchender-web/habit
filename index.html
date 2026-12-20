@@ -622,6 +622,19 @@
     </div>
   </div>
 
+  <div id="pushPromptModal" class="modal" aria-hidden="true">
+    <div class="sheet confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="pushPromptTitle" aria-describedby="pushPromptBody">
+      <div class="sheet-head">
+        <h3 id="pushPromptTitle" data-i18n="notif.promptTitle"></h3>
+      </div>
+      <p id="pushPromptBody" class="confirm-message" data-i18n="notif.promptBody"></p>
+      <div class="actions" style="margin-top:18px">
+        <button type="button" data-act="notif-dismiss" class="btn" data-i18n="notif.promptLater"></button>
+        <button type="button" data-act="notif-enable" class="btn primary" data-i18n="notif.promptEnable"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="confirmModal" class="modal" aria-hidden="true">
     <div class="sheet confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" aria-describedby="confirmMessage">
       <div class="sheet-head">
