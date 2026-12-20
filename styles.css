@@ -130,11 +130,9 @@ svg.lucide { width: 1em; height: 1em; stroke-width: 2; flex-shrink: 0; }
 .dark .theme-ico-light { display: none; }
 
 /* ----- Pages ----- */
-main.wrap { position: relative; overflow-x: clip; padding-top: 38px; padding-bottom: calc(var(--tabbar-h) + var(--safe-b) + 28px); }
+main.wrap { padding-top: 38px; padding-bottom: calc(var(--tabbar-h) + var(--safe-b) + 28px); }
 .panel { display: none; }
-.panel.active { display: block; }
-.panel.active.entering { animation: panelIn 0.3s var(--ease) both; }
-.panel.leaving { display: block; position: absolute; top: 38px; left: 18px; right: 18px; pointer-events: none; animation: panelOut 0.2s ease-out both; }
+.panel.active { display: block; animation: panelIn 0.38s var(--ease) both; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .page-head h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
 .page-head p { margin: 4px 0 0; color: var(--text-3); font-size: 13px; }
@@ -574,9 +572,12 @@ body.note-editing .tabbar { display: none; }
 ::view-transition-old(root) { z-index: 1; }
 ::view-transition-new(root) { z-index: 2; }
 .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
-@keyframes panelIn { from { opacity: 0; transform: translateX(calc(var(--tab-direction, 1) * 14px)); } to { opacity: 1; transform: none; } }
-@keyframes panelOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(calc(var(--tab-direction, 1) * -10px)); } }
+@keyframes panelIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes rowIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes rowPop { 0% { transform: scale(1); } 40% { transform: scale(1.018); } 100% { transform: scale(1); } }
+.panel.entering .row, .panel.entering .stat, .panel.entering .card, .panel.entering .cal-day, .panel.entering .note-list {
+  animation: rowIn 0.45s var(--ease) both; animation-delay: calc(var(--i, 0) * 35ms);
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
 }
