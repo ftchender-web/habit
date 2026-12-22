@@ -83,6 +83,80 @@ test('a failed local save does not leave a payment in memory', () => {
   assert.ok(context.lastToast);
 });
 
+test('settling a debt congratulates the payer or prepares a receipt for the person who paid', () => {
+  for (const direction of ['owe', 'owed']) {
+    const { context } = appContext();
+    context.openDebtPdf = (id) => { context.receiptId = id; };
+    context.direction = direction;
+    vm.runInContext("db.debts.push({ id: 'd1', name: 'Jean', direction, amount: 10, image: '', payments: [] });", context);
+    for (const [id, value] of [['debtPaymentId', 'd1'], ['debtPaymentAmount', '10'], ['debtPaymentDate', '2026-12-01']]) {
+      context.document.getElementById(id).value = value;
+    }
+    vm.runInContext('handleDebtPayment({ preventDefault() {} })', context);
+    assert.equal(vm.runInContext('debtRemainingCents(db.debts[0])', context), 0);
+    if (direction === 'owe') assert.match(context.lastToast, /Felisitasyon/);
+    else assert.equal(context.receiptId, 'd1');
+  }
+});
+
+test('a PDF receipt contains the payment history and a congratulations message', () => {
+  const { context } = appContext();
+  const documents = [];
+  context.window.jspdf = {
+    jsPDF: class {
+      constructor() { this.tables = []; documents.push(this); }
+      setFont() {}
+      setFontSize() {}
+      text() {}
+      autoTable(table) { this.tables.push(table); this.lastAutoTable = { finalY: 50 }; }
+      output(type) { return `output:${type}`; }
+    }
+  };
+  vm.runInContext(fs.readFileSync(require.resolve('../report.js'), 'utf8'), context);
+  const output = vm.runInContext(`buildDebtPdf({
+    name: 'Marie', direction: 'owed', amount: 100,
+    payments: [{ id: 'a', amount: 40, date: '2026-11-02' }, { id: 'b', amount: 60, date: '2026-12-10' }]
+  })`, context);
+  assert.equal(output, 'output:blob');
+  const tables = documents[0].tables;
+  assert.equal(tables[1].body[0][0], '02/11/2026');
+  assert.equal(tables[1].body[1][0], '10/12/2026');
+  assert.match(tables[2].body[0][0], /Felisitasyon Marie/);
+  vm.runInContext(`buildDebtPdf({
+    name: 'Jean', direction: 'owed', amount: 100,
+    payments: [{ id: 'a', amount: 40, date: '2026-11-02' }]
+  })`, context);
+  assert.equal(documents[1].tables.length, 2);
+});
+
+test('a prepared PDF is available to share from a separate user action', async () => {
+  const { context } = appContext();
+  for (const id of ['debtPdfShare', 'debtPdfRetry']) {
+    context.document.getElementById(id).classList = { add() {}, remove() {}, toggle() {} };
+  }
+  context.File = class { constructor(parts, name, options) { this.name = name; this.type = options.type; } };
+  let shared;
+  context.navigator.canShare = ({ files }) => files[0].type === 'application/pdf';
+  context.navigator.share = async (data) => { shared = data; };
+  context.window.jspdf = {
+    jsPDF: class {
+      static API = { autoTable() {} };
+      setFont() {}
+      setFontSize() {}
+      text() {}
+      autoTable() { this.lastAutoTable = { finalY: 50 }; }
+      output() { return 'pdf-blob'; }
+    }
+  };
+  vm.runInContext(fs.readFileSync(require.resolve('../report.js'), 'utf8'), context);
+  vm.runInContext("openModal = () => {}; db.debts.push({ id: 'd1', name: 'Marie', direction: 'owed', amount: 100, payments: [] });", context);
+  await vm.runInContext("openDebtPdf('d1')", context);
+  assert.equal(context.document.getElementById('debtPdfDownload').disabled, false);
+  assert.equal(context.document.getElementById('debtPdfShare').disabled, false);
+  await vm.runInContext('shareDebtPdf()', context);
+  assert.equal(shared.files[0].name, 'space-dette-d1.pdf');
+});
+
 test('debt totals and last completed month summary use the correct records', () => {
   const { context } = appContext();
   vm.runInContext(`

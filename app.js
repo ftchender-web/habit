@@ -1596,6 +1596,7 @@ function openDebtModal(id) {
   $('debtIdInput').value = debt ? debt.id : '';
   $('debtNameInput').value = debt ? debt.name : '';
   $('debtDirectionInput').value = debt ? debt.direction : 'owe';
+  $('debtDirectionInput').disabled = !!(debt && debt.payments.length);
   $('debtAmountInput').value = debt ? debt.amount : '';
   debtPhoto = debt ? debt.image : '';
   renderDebtPhoto();
@@ -1608,7 +1609,8 @@ function handleDebtSubmit(event) {
   const name = $('debtNameInput').value.trim().slice(0, 120);
   const direction = $('debtDirectionInput').value;
   const cents = Math.round(Number($('debtAmountInput').value) * 100);
-  if (!name || !['owe', 'owed'].includes(direction) || !Number.isSafeInteger(cents) || cents <= 0 ||
+  if (!name || !['owe', 'owed'].includes(direction) || (debt && debt.payments.length && direction !== debt.direction) ||
+      !Number.isSafeInteger(cents) || cents <= 0 ||
       (debt && cents < debtPaidCents(debt))) {
     showToast(t('debt.invalid'));
     return;
@@ -1651,7 +1653,10 @@ function handleDebtPayment(event) {
   if (!saveDb()) { debt.payments.pop(); return; }
   closeModal('debtPaymentModal');
   renderAll();
-  showToast(t('common.saved'));
+  if (debtRemainingCents(debt) === 0) {
+    if (debt.direction === 'owe') showToast(t('debt.congratsPaid'));
+    else void openDebtPdf(debt.id);
+  } else showToast(t('common.saved'));
 }
 
 async function deleteDebtPayment(debtId, paymentId) {
@@ -1675,11 +1680,11 @@ function renderDebtSection() {
   $('debtsList').innerHTML = db.debts.length ? db.debts.map((debt) => {
     const remaining = debtRemainingCents(debt);
     const photo = debt.image ? `<img class="debt-photo" src="${debt.image}" alt="">` : iconTile('user', 'none');
-    const history = debt.payments.length ? `<div class="debt-history">${debt.payments.map((payment) =>
-      `<div class="kv"><span>${escapeHTML(fmtDayShort(payment.date))} · ${formatCurrency(payment.amount)}</span><button type="button" class="icon-btn sm del" data-act="debt-payment-delete" data-id="${debt.id}" data-payment-id="${payment.id}" aria-label="${escapeHTML(t('debt.deletePayment'))}"><i data-lucide="trash-2"></i></button></div>`).join('')}</div>` : '';
+    const history = debt.payments.length ? `<div class="debt-history"><strong>${escapeHTML(t('debt.history'))}</strong>${debt.payments.map((payment) =>
+      `<div class="kv"><span>${escapeHTML(t(debt.direction === 'owe' ? 'debt.paymentSent' : 'debt.paymentReceived'))} · ${escapeHTML(payment.date)} · ${formatCurrency(payment.amount)}</span><button type="button" class="icon-btn sm del" data-act="debt-payment-delete" data-id="${debt.id}" data-payment-id="${payment.id}" aria-label="${escapeHTML(t('debt.deletePayment'))}"><i data-lucide="trash-2"></i></button></div>`).join('')}</div>` : '';
     return `<div class="debt-item"><div class="debt-heading">${photo}<div class="main"><strong>${escapeHTML(debt.name)}</strong><div class="hint">${escapeHTML(t(debt.direction === 'owe' ? 'debt.iOwe' : 'debt.owedToMe'))}</div></div><strong>${formatCurrency(remaining / 100)}</strong></div>
       <div class="hint">${escapeHTML(t('debt.original'))}: ${formatCurrency(debt.amount)} · ${escapeHTML(t('debt.paid'))}: ${formatCurrency(debtPaidCents(debt) / 100)}</div>
-      ${history}<div class="debt-actions">${remaining > 0 ? `<button type="button" class="btn sm" data-act="debt-pay" data-id="${debt.id}">${escapeHTML(t('debt.payment'))}</button>` : `<span class="hint">${escapeHTML(t('debt.settled'))}</span>`}<button type="button" class="btn sm" data-act="debt-edit" data-id="${debt.id}">${escapeHTML(t('common.edit'))}</button><button type="button" class="btn sm danger" data-act="debt-delete" data-id="${debt.id}">${escapeHTML(t('common.delete'))}</button></div></div>`;
+      ${history}<div class="debt-actions">${remaining > 0 ? `<button type="button" class="btn sm" data-act="debt-pay" data-id="${debt.id}">${escapeHTML(t('debt.payment'))}</button>` : `<span class="hint">${escapeHTML(t('debt.settled'))}</span>`}<button type="button" class="btn sm" data-act="debt-pdf" data-id="${debt.id}">${escapeHTML(t(remaining === 0 ? 'debt.receipt' : 'debt.statement'))}</button><button type="button" class="btn sm" data-act="debt-edit" data-id="${debt.id}">${escapeHTML(t('common.edit'))}</button><button type="button" class="btn sm danger" data-act="debt-delete" data-id="${debt.id}">${escapeHTML(t('common.delete'))}</button></div></div>`;
   }).join('') : `<div class="empty">${escapeHTML(t('debt.empty'))}</div>`;
 }
 
@@ -2048,6 +2053,10 @@ const ACTIONS = {
   'debt-edit': (id) => openDebtModal(id),
   'debt-delete': (id) => deleteWithUndo('debts', id, t('debt.deleted')),
   'debt-pay': (id) => openDebtPayment(id),
+  'debt-pdf': (id) => openDebtPdf(id),
+  'debt-pdf-retry': () => openDebtPdf(debtPdfId),
+  'debt-pdf-share': () => shareDebtPdf(),
+  'debt-pdf-download': () => downloadDebtPdf(),
   'debt-payment-delete': (id, el) => deleteDebtPayment(id, el.dataset.paymentId),
   'debt-photo': () => { ui.photoTarget = 'debt'; $('photoInput').click(); },
   'debt-photo-remove': () => { debtPhoto = ''; renderDebtPhoto(); },

@@ -29,6 +29,121 @@ const pdfMoney = (n) => `${pdfNum(n)} ${CURRENCIES[db.currency] || 'G'}`;
 const pdfDate = (iso) => iso.split('-').reverse().join('/');
 const daysBetween = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 86400000);
 
+let debtPdfId = null;
+let debtPdfBlob = null;
+let debtPdfFile = null;
+let debtPdfVersion = 0;
+
+modalCloseHooks.debtPdfModal = () => {
+  debtPdfVersion++;
+  debtPdfId = null;
+  debtPdfBlob = null;
+  debtPdfFile = null;
+};
+
+function buildDebtPdf(debt) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const settled = debtRemainingCents(debt) === 0;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.text(t(settled ? 'debt.receipt' : 'debt.statement'), 15, 20);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text(t('pdf.generated', { date: pdfDate(getTodayISO()) }), 15, 28);
+  const rows = [
+    [t('debt.person'), debt.name],
+    [t('debt.direction'), t(debt.direction === 'owe' ? 'debt.iOwe' : 'debt.owedToMe')],
+    [t('debt.original'), pdfMoney(debt.amount)],
+    [t('debt.paid'), pdfMoney(debtPaidCents(debt) / 100)],
+    [t('debt.remaining'), pdfMoney(debtRemainingCents(debt) / 100)]
+  ];
+  if (db.name) rows.unshift([t('debt.pdfOwner'), db.name]);
+  doc.autoTable({ startY: 34, head: [[t('debt.pdfDetails'), '']], body: rows, theme: 'striped', styles: { overflow: 'linebreak' }, margin: { left: 15, right: 15 } });
+  const payments = [...debt.payments].sort((a, b) => a.date.localeCompare(b.date));
+  doc.autoTable({
+    startY: doc.lastAutoTable.finalY + 8,
+    head: [[t('debt.history'), t('field.amount')]],
+    body: payments.length ? payments.map((payment) => [pdfDate(payment.date), pdfMoney(payment.amount)]) : [[t('debt.noPayments'), '']],
+    theme: 'striped',
+    margin: { left: 15, right: 15 }
+  });
+  if (settled && debt.direction === 'owed') {
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 8,
+      body: [[t('debt.congratsRecipient', { name: debt.name })]],
+      theme: 'plain',
+      styles: { overflow: 'linebreak', fontStyle: 'bold' },
+      margin: { left: 15, right: 15 }
+    });
+  }
+  return doc.output('blob');
+}
+
+async function openDebtPdf(id) {
+  const debt = db.debts.find((item) => item.id === id);
+  if (!debt) return;
+  const version = ++debtPdfVersion;
+  debtPdfId = id;
+  debtPdfBlob = null;
+  debtPdfFile = null;
+  const settled = debtRemainingCents(debt) === 0;
+  $('debtPdfTitle').textContent = t(settled ? 'debt.receipt' : 'debt.statement');
+  $('debtPdfMessage').textContent = settled && debt.direction === 'owed'
+    ? t('debt.congratsRecipient', { name: debt.name })
+    : t('debt.pdfDescription', { name: debt.name });
+  $('debtPdfStatus').textContent = t('toast.generating');
+  $('debtPdfDownload').disabled = true;
+  $('debtPdfShare').disabled = true;
+  $('debtPdfShare').classList.add('hidden');
+  $('debtPdfRetry').classList.add('hidden');
+  openModal('debtPdfModal');
+  try {
+    await ensurePdfLibs();
+    if (version !== debtPdfVersion) return;
+    debtPdfBlob = buildDebtPdf(debt);
+    if (typeof File === 'function') debtPdfFile = new File([debtPdfBlob], `space-dette-${debt.id}.pdf`, { type: 'application/pdf' });
+    let canShare = false;
+    if (debtPdfFile && navigator.share && navigator.canShare) {
+      try { canShare = navigator.canShare({ files: [debtPdfFile] }); }
+      catch (error) { console.error('Unable to check PDF sharing support:', error); }
+    }
+    $('debtPdfDownload').disabled = false;
+    $('debtPdfShare').disabled = !canShare;
+    $('debtPdfShare').classList.toggle('hidden', !canShare);
+    $('debtPdfStatus').textContent = t(canShare ? 'debt.pdfReady' : 'debt.pdfDownloadHint');
+  } catch (error) {
+    if (version !== debtPdfVersion) return;
+    console.error('Unable to generate debt PDF:', error);
+    $('debtPdfStatus').textContent = t('toast.pdfFail');
+    $('debtPdfRetry').classList.remove('hidden');
+  }
+}
+
+async function shareDebtPdf() {
+  if (!debtPdfFile || !navigator.share) return;
+  try {
+    await navigator.share({ title: t('debt.pdfTitle'), files: [debtPdfFile] });
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    console.error('Unable to share debt PDF:', error);
+    showToast(t('debt.shareFailed'));
+  }
+}
+
+function downloadDebtPdf() {
+  if (!debtPdfBlob || !debtPdfId) return;
+  const url = URL.createObjectURL(debtPdfBlob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `space-dette-${debtPdfId}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  showToast(t('toast.pdfOk'));
+}
+
 function reportRange(kind) {
   const today = getTodayISO();
   if (kind === 'month') return { from: today.substring(0, 8) + '01', label: t('range.month') };

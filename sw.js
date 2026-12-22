@@ -1,13 +1,13 @@
-const CACHE_NAME = 'space-cache-v24';
+const CACHE_NAME = 'space-cache-v25';
 
 // Fichye lokal yo: DWE antre nan cache la (si youn manke, SW pa enstale).
 const LOCAL_ASSETS = [
   './',
   './index.html',
   './styles.css',
-  './i18n.js',
-  './app.js',
-  './report.js',
+  './i18n.js?v=25',
+  './app.js?v=25',
+  './report.js?v=25',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
