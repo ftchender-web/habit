@@ -258,6 +258,20 @@
       </div>
 
       <div class="card stack-lg">
+        <div class="kv"><strong id="monthlySummaryTitle"></strong></div>
+        <div class="kv"><span data-i18n="exp.totalSpent"></span><span id="monthlySummarySpent"></span></div>
+        <div class="kv"><span data-i18n="exp.totalSaved"></span><span id="monthlySummarySaved"></span></div>
+      </div>
+
+      <div class="card stack-lg">
+        <div class="kv"><strong data-i18n="debt.title"></strong><button type="button" class="btn sm" data-act="debt-new"><i data-lucide="plus"></i> <span data-i18n="common.add"></span></button></div>
+        <div class="kv"><span data-i18n="debt.iOwe"></span><span id="debtOwedTotal"></span></div>
+        <div class="kv"><span data-i18n="debt.owedToMe"></span><span id="debtReceivableTotal"></span></div>
+        <p class="hint" data-i18n="debt.separate"></p>
+        <div id="debtsList" class="stack"></div>
+      </div>
+
+      <div class="card stack-lg">
         <div class="kv"><span data-i18n="exp.goals"></span><button data-act="open-goals" class="btn sm" data-i18n="common.define"></button></div>
         <div>
           <span class="hint" style="display:block;margin-bottom:6px" data-i18n="exp.savingsMonth"></span>
@@ -488,6 +502,33 @@
           <button type="button" data-act="close-modal" data-id="expenseModal" class="btn" data-i18n="common.cancel"></button>
           <button type="submit" class="btn primary" id="expenseSubmitBtn"></button>
         </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="debtModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="debtModalTitle">
+      <div class="sheet-head"><h3 id="debtModalTitle" data-i18n="debt.title"></h3><button type="button" data-act="close-modal" data-id="debtModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button></div>
+      <form id="debtForm" class="form" autocomplete="off">
+        <input type="hidden" id="debtIdInput" />
+        <label class="field"><span data-i18n="debt.direction"></span><select id="debtDirectionInput" class="select"><option value="owe" data-i18n="debt.iOwe"></option><option value="owed" data-i18n="debt.owedToMe"></option></select></label>
+        <label class="field"><span data-i18n="debt.person"></span><input id="debtNameInput" class="input" type="text" maxlength="120" required /></label>
+        <label class="field"><span data-i18n="debt.original"></span><input id="debtAmountInput" class="input" type="number" min="0.01" step="0.01" inputmode="decimal" required /></label>
+        <div class="field"><span data-i18n="debt.photo"></span><div><button type="button" class="btn sm" data-act="debt-photo" data-i18n="debt.choosePhoto"></button> <button type="button" class="btn sm" data-act="debt-photo-remove" data-i18n="debt.removePhoto"></button></div><img id="debtPhotoPreview" class="debt-photo hidden" alt="" /></div>
+        <div class="actions"><button type="button" class="btn" data-act="close-modal" data-id="debtModal" data-i18n="common.cancel"></button><button type="submit" class="btn primary" data-i18n="common.save"></button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="debtPaymentModal" class="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="debtPaymentTitle">
+      <div class="sheet-head"><h3 id="debtPaymentTitle" data-i18n="debt.payment"></h3><button type="button" data-act="close-modal" data-id="debtPaymentModal" class="icon-btn sm" data-i18n-aria="common.close"><i data-lucide="x"></i></button></div>
+      <form id="debtPaymentForm" class="form" autocomplete="off">
+        <input type="hidden" id="debtPaymentId" />
+        <p id="debtPaymentRemaining" class="hint"></p>
+        <label class="field"><span data-i18n="field.amount"></span><input id="debtPaymentAmount" class="input" type="number" min="0.01" step="0.01" inputmode="decimal" required /></label>
+        <label class="field"><span data-i18n="common.date"></span><input id="debtPaymentDate" class="input" type="date" required /></label>
+        <div class="actions"><button type="button" class="btn" data-act="close-modal" data-id="debtPaymentModal" data-i18n="common.cancel"></button><button type="submit" class="btn primary" data-i18n="common.save"></button></div>
       </form>
     </div>
   </div>

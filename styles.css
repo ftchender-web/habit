@@ -452,6 +452,12 @@ body.note-editing .tabbar { display: none; }
 .pwa-guide-step p, .pwa-guide-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .pwa-guide-note { margin-top: 12px; }
 .divider { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
+.debt-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+.debt-heading { display: flex; align-items: center; gap: 10px; }
+.debt-heading .main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.debt-photo { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.debt-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.debt-history { border-top: 1px solid var(--border); padding-top: 6px; }
 
 /* ----- Toast ----- */
 .toast {

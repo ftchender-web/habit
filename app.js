@@ -108,7 +108,7 @@ const ui = {
 };
 
 function defaultDb() {
-  return { name: '', habits: [], expenses: [], plans: [], notes: [], moods: [], monthlyBudget: 0, currency: 'HTG', savingsGoal: 0, dailyLimit: 0 };
+  return { name: '', habits: [], expenses: [], debts: [], plans: [], notes: [], moods: [], monthlyBudget: 0, currency: 'HTG', savingsGoal: 0, dailyLimit: 0 };
 }
 
 /* Nettoie n'importe quelle donnée (stockage local ou fichier importé) :
@@ -152,6 +152,26 @@ function sanitizeDb(raw, preservePushState = true) {
     const kind = e.kind === 'saving' ? 'saving' : 'expense';
     const category = kind === 'saving' ? 'Épargne' : (EXPENSE_CATS.includes(e.category) ? e.category : 'Autre');
     out.expenses.push({ id: cleanId(e.id, used), kind, title, amount, category, icon: icon(e.icon, CAT_ICON[category]), iconColor: iconColor(e.iconColor), date: e.date, fromSavings: kind === 'expense' && e.fromSavings === true });
+  }
+
+  used = new Set();
+  for (const d of Array.isArray(raw.debts) ? raw.debts : []) {
+    if (!d || typeof d !== 'object') continue;
+    const name = str(d.name, 120);
+    const amount = Math.round(Number(d.amount) * 100);
+    if (!name || !Number.isSafeInteger(amount) || amount <= 0 || !['owe', 'owed'].includes(d.direction)) continue;
+    const payments = [];
+    let paid = 0;
+    const paymentIds = new Set();
+    for (const p of Array.isArray(d.payments) ? d.payments : []) {
+      if (!p || typeof p !== 'object') continue;
+      const cents = Math.round(Number(p.amount) * 100);
+      if (!Number.isSafeInteger(cents) || cents <= 0 || paid + cents > amount || !validISO(p.date)) continue;
+      payments.push({ id: cleanId(p.id, paymentIds), amount: cents / 100, date: p.date });
+      paid += cents;
+    }
+    const image = typeof d.image === 'string' && d.image.length <= 400000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.image) ? d.image : '';
+    out.debts.push({ id: cleanId(d.id, used), name, direction: d.direction, amount: amount / 100, image, payments });
   }
 
   used = new Set();
@@ -241,8 +261,9 @@ function saveDb() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     if (db.name) writeProfileName(db.name);
+    return true;
   }
-  catch (e) { showToast(t('toast.storage')); }
+  catch (e) { showToast(t('toast.storage')); return false; }
 }
 
 /* ---------- Épargne : dépôts moins retraits (dépenses payées avec l'épargne) ---------- */
@@ -601,15 +622,15 @@ function deleteWithUndo(list, id, label) {
   const idx = db[list].findIndex((x) => x.id === id);
   if (idx < 0) return;
   const [item] = db[list].splice(idx, 1);
+  if (!saveDb()) { db[list].splice(idx, 0, item); return; }
   if (list === 'plans') void syncPlanReminder(item, true);
-  saveDb();
   renderAll();
   showToast(label, {
     label: t('common.undo'),
     fn: () => {
       db[list].splice(Math.min(idx, db[list].length), 0, item);
+      if (!saveDb()) { db[list].splice(db[list].indexOf(item), 1); return; }
       if (list === 'plans') void syncPlanReminder(item);
-      saveDb();
       renderAll();
     }
   });
@@ -1309,11 +1330,17 @@ function compressImage(file, maxSide = 800, quality = 0.65) {
 
 async function onPhotoChosen(e) {
   const file = e.target.files[0];
+  const target = ui.photoTarget;
   e.target.value = '';
   if (!file) return;
   try {
-    const url = await compressImage(file);
-    if (ui.photoTarget === 'note') {
+    const url = await compressImage(file, target === 'debt' ? 320 : 800);
+    if (target === 'debt') {
+      if (!$('debtModal').classList.contains('open')) return;
+      if (url.length > 400000) throw new Error('Photo is too large to save.');
+      debtPhoto = url;
+      renderDebtPhoto();
+    } else if (target === 'note') {
       const n = ensureNote();
       n.image = url;
       n.updated = Date.now();
@@ -1548,6 +1575,110 @@ function renderMonthHistory(selectedKey) {
   }).join('');
 }
 
+/* ---------- Dettes et paiements ---------- */
+let debtPhoto = '';
+const debtPaidCents = (debt) => debt.payments.reduce((total, payment) => total + Math.round(payment.amount * 100), 0);
+const debtRemainingCents = (debt) => Math.round(debt.amount * 100) - debtPaidCents(debt);
+
+function renderDebtPhoto() {
+  const image = $('debtPhotoPreview');
+  image.classList.toggle('hidden', !debtPhoto);
+  if (debtPhoto) image.src = debtPhoto;
+  else image.removeAttribute('src');
+}
+
+function openDebtModal(id) {
+  const debt = db.debts.find((item) => item.id === id);
+  $('debtIdInput').value = debt ? debt.id : '';
+  $('debtNameInput').value = debt ? debt.name : '';
+  $('debtDirectionInput').value = debt ? debt.direction : 'owe';
+  $('debtAmountInput').value = debt ? debt.amount : '';
+  debtPhoto = debt ? debt.image : '';
+  renderDebtPhoto();
+  openModal('debtModal');
+}
+
+function handleDebtSubmit(event) {
+  event.preventDefault();
+  const debt = db.debts.find((item) => item.id === $('debtIdInput').value);
+  const name = $('debtNameInput').value.trim().slice(0, 120);
+  const direction = $('debtDirectionInput').value;
+  const cents = Math.round(Number($('debtAmountInput').value) * 100);
+  if (!name || !['owe', 'owed'].includes(direction) || !Number.isSafeInteger(cents) || cents <= 0 ||
+      (debt && cents < debtPaidCents(debt))) {
+    showToast(t('debt.invalid'));
+    return;
+  }
+  const previous = debt ? { ...debt } : null;
+  const savedDebt = debt || { id: 'd_' + uid(), payments: [] };
+  Object.assign(savedDebt, { name, direction, amount: cents / 100, image: debtPhoto });
+  if (!debt) db.debts.push(savedDebt);
+  if (!saveDb()) {
+    if (debt) Object.assign(debt, previous);
+    else db.debts.pop();
+    return;
+  }
+  closeModal('debtModal');
+  renderAll();
+  showToast(t('common.saved'));
+}
+
+function openDebtPayment(id) {
+  const debt = db.debts.find((item) => item.id === id);
+  if (!debt || debtRemainingCents(debt) <= 0) return;
+  $('debtPaymentId').value = id;
+  $('debtPaymentAmount').value = '';
+  $('debtPaymentAmount').max = (debtRemainingCents(debt) / 100).toFixed(2);
+  $('debtPaymentDate').value = getTodayISO();
+  $('debtPaymentRemaining').textContent = `${debt.name} · ${t('debt.remaining')}: ${formatCurrency(debtRemainingCents(debt) / 100)}`;
+  openModal('debtPaymentModal');
+}
+
+function handleDebtPayment(event) {
+  event.preventDefault();
+  const debt = db.debts.find((item) => item.id === $('debtPaymentId').value);
+  const cents = Math.round(Number($('debtPaymentAmount').value) * 100);
+  const date = $('debtPaymentDate').value;
+  if (!debt || !Number.isSafeInteger(cents) || cents <= 0 || cents > debtRemainingCents(debt) || !validISO(date)) {
+    showToast(t('debt.invalidPayment'));
+    return;
+  }
+  debt.payments.push({ id: 'dp_' + uid(), amount: cents / 100, date });
+  if (!saveDb()) { debt.payments.pop(); return; }
+  closeModal('debtPaymentModal');
+  renderAll();
+  showToast(t('common.saved'));
+}
+
+async function deleteDebtPayment(debtId, paymentId) {
+  const debt = db.debts.find((item) => item.id === debtId);
+  if (!debt || !debt.payments.some((payment) => payment.id === paymentId)) return;
+  if (!(await confirmInApp(t('debt.confirmPaymentDelete'), true))) return;
+  const previous = debt.payments;
+  debt.payments = debt.payments.filter((payment) => payment.id !== paymentId);
+  if (!saveDb()) { debt.payments = previous; return; }
+  renderAll();
+}
+
+function renderDebtSection() {
+  const previousMonth = shiftMonth(getTodayISO().substring(0, 7), -1);
+  $('monthlySummaryTitle').textContent = t('debt.monthSummary', { month: monthLabelOf(previousMonth) });
+  $('monthlySummarySpent').textContent = formatCurrency(sum(budgetExpenses().filter((item) => item.date.startsWith(previousMonth))));
+  $('monthlySummarySaved').textContent = formatCurrency(sum(db.expenses.filter((item) => isSaving(item) && item.date.startsWith(previousMonth))));
+  const total = (direction) => db.debts.filter((debt) => debt.direction === direction).reduce((n, debt) => n + debtRemainingCents(debt), 0) / 100;
+  $('debtOwedTotal').textContent = formatCurrency(total('owe'));
+  $('debtReceivableTotal').textContent = formatCurrency(total('owed'));
+  $('debtsList').innerHTML = db.debts.length ? db.debts.map((debt) => {
+    const remaining = debtRemainingCents(debt);
+    const photo = debt.image ? `<img class="debt-photo" src="${debt.image}" alt="">` : iconTile('user', 'none');
+    const history = debt.payments.length ? `<div class="debt-history">${debt.payments.map((payment) =>
+      `<div class="kv"><span>${escapeHTML(fmtDayShort(payment.date))} · ${formatCurrency(payment.amount)}</span><button type="button" class="icon-btn sm del" data-act="debt-payment-delete" data-id="${debt.id}" data-payment-id="${payment.id}" aria-label="${escapeHTML(t('debt.deletePayment'))}"><i data-lucide="trash-2"></i></button></div>`).join('')}</div>` : '';
+    return `<div class="debt-item"><div class="debt-heading">${photo}<div class="main"><strong>${escapeHTML(debt.name)}</strong><div class="hint">${escapeHTML(t(debt.direction === 'owe' ? 'debt.iOwe' : 'debt.owedToMe'))}</div></div><strong>${formatCurrency(remaining / 100)}</strong></div>
+      <div class="hint">${escapeHTML(t('debt.original'))}: ${formatCurrency(debt.amount)} · ${escapeHTML(t('debt.paid'))}: ${formatCurrency(debtPaidCents(debt) / 100)}</div>
+      ${history}<div class="debt-actions">${remaining > 0 ? `<button type="button" class="btn sm" data-act="debt-pay" data-id="${debt.id}">${escapeHTML(t('debt.payment'))}</button>` : `<span class="hint">${escapeHTML(t('debt.settled'))}</span>`}<button type="button" class="btn sm" data-act="debt-edit" data-id="${debt.id}">${escapeHTML(t('common.edit'))}</button><button type="button" class="btn sm danger" data-act="debt-delete" data-id="${debt.id}">${escapeHTML(t('common.delete'))}</button></div></div>`;
+  }).join('') : `<div class="empty">${escapeHTML(t('debt.empty'))}</div>`;
+}
+
 function renderExpensesList() {
   const container = $('expensesList');
   const today = getTodayISO();
@@ -1565,6 +1696,7 @@ function renderExpensesList() {
   $('viewMonthLabel').textContent = monthLabelOf(key);
   $('viewMonthNext').disabled = key >= today.substring(0, 7);
 
+  renderDebtSection();
   renderGoals(monthSavings);
   renderMonthHistory(key);
 
@@ -1687,7 +1819,7 @@ function importDataJSON(event) {
   reader.onload = async (e) => {
     try {
       const parsed = JSON.parse(e.target.result);
-      if (!parsed || typeof parsed !== 'object' || !(Array.isArray(parsed.habits) || Array.isArray(parsed.expenses) || Array.isArray(parsed.plans))) {
+      if (!parsed || typeof parsed !== 'object' || !(Array.isArray(parsed.habits) || Array.isArray(parsed.expenses) || Array.isArray(parsed.debts) || Array.isArray(parsed.plans))) {
         showToast(t('toast.badFile'));
         return;
       }
@@ -1907,6 +2039,13 @@ const ACTIONS = {
   'new-expense': () => openExpenseModal(),
   'edit-expense': (id) => openExpenseModal(id),
   'delete-expense': (id) => deleteExpense(id),
+  'debt-new': () => openDebtModal(),
+  'debt-edit': (id) => openDebtModal(id),
+  'debt-delete': (id) => deleteWithUndo('debts', id, t('debt.deleted')),
+  'debt-pay': (id) => openDebtPayment(id),
+  'debt-payment-delete': (id, el) => deleteDebtPayment(id, el.dataset.paymentId),
+  'debt-photo': () => { ui.photoTarget = 'debt'; $('photoInput').click(); },
+  'debt-photo-remove': () => { debtPhoto = ''; renderDebtPhoto(); },
   kind: (id) => setExpenseKind(id),
   source: (id) => setExpenseSource(id),
   'icon-color': (id, el) => chooseIconColor(id, el),
@@ -2061,6 +2200,8 @@ function init() {
   $('photoInput').addEventListener('change', onPhotoChosen);
   $('habitForm').addEventListener('submit', handleHabitSubmit);
   $('expenseForm').addEventListener('submit', handleExpenseSubmit);
+  $('debtForm').addEventListener('submit', handleDebtSubmit);
+  $('debtPaymentForm').addEventListener('submit', handleDebtPayment);
   $('planForm').addEventListener('submit', handlePlanSubmit);
   $('quickPlanForm').addEventListener('submit', handleQuickPlan);
   $('planAllDayInput').addEventListener('change', syncPlanAllDay);
