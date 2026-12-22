@@ -269,10 +269,13 @@ function saveDb() {
 /* ---------- Épargne : dépôts moins retraits (dépenses payées avec l'épargne) ---------- */
 const paidFromSavings = (e) => !isSaving(e) && e.fromSavings === true;
 const budgetExpenses = () => db.expenses.filter((e) => !isSaving(e));
-function savingsBalance(excludeId) {
-  const deposits = sum(db.expenses.filter((e) => isSaving(e) && e.id !== excludeId));
-  const withdrawals = sum(db.expenses.filter((e) => paidFromSavings(e) && e.id !== excludeId));
+function savingsChange(entries) {
+  const deposits = sum(entries.filter(isSaving));
+  const withdrawals = sum(entries.filter(paidFromSavings));
   return Math.round((deposits - withdrawals) * 100) / 100;
+}
+function savingsBalance(excludeId) {
+  return savingsChange(db.expenses.filter((e) => e.id !== excludeId));
 }
 
 /* ---------- Thème : le nouveau thème « jaillit » du bouton et remplit l'écran ---------- */
@@ -1490,9 +1493,10 @@ function handleExpenseSubmit(e) {
   // L'épargne ne peut pas descendre sous zéro
   const available = savingsBalance(id || null);
   if (fromSavings && amount > available + 1e-9) { showToast(t('err.noSavings', { amount: formatCurrency(available) })); return; }
-  if (id && kind === 'saving') {
+  if (id) {
     const old = db.expenses.find((v) => v.id === id);
-    if (old && isSaving(old) && savingsBalance() - old.amount + amount < -1e-9) { showToast(t('err.depositUsed')); return; }
+    const newBalance = available + (kind === 'saving' ? amount : fromSavings ? -amount : 0);
+    if (old && isSaving(old) && newBalance < -1e-9) { showToast(t('err.depositUsed')); return; }
   }
 
   if (id) {
@@ -1537,7 +1541,7 @@ function setExpenseFilter(cat) {
 function renderGoals(monthSavings) {
   const goal = db.savingsGoal || 0;
   $('goalSavingsBody').innerHTML = goal > 0 ? (() => {
-    const pct = Math.min(100, Math.round((monthSavings / goal) * 100));
+    const pct = Math.max(0, Math.min(100, Math.round((monthSavings / goal) * 100)));
     return `
       <div class="kv"><span style="color:var(--text)">${formatCurrency(monthSavings)} <span class="c-muted" style="font-weight:400">/ ${formatCurrency(goal)}</span></span><span>${pct}%</span></div>
       <div class="meter" style="margin:0"><i style="width:${pct}%"></i></div>
@@ -1561,15 +1565,15 @@ function renderMonthHistory(selectedKey) {
   const data = [5, 4, 3, 2, 1, 0].map((i) => shiftMonth(current, -i)).map((k) => ({
     key: k,
     spent: sum(budgetExpenses().filter((e) => e.date.startsWith(k))),
-    saved: sum(db.expenses.filter((e) => isSaving(e) && e.date.startsWith(k)))
+    saved: savingsChange(db.expenses.filter((e) => e.date.startsWith(k)))
   }));
-  const max = Math.max(1, ...data.map((d) => Math.max(d.spent, d.saved)));
+  const max = Math.max(1, ...data.map((d) => Math.max(d.spent, Math.abs(d.saved))));
   $('monthHistory').innerHTML = data.map((d) => {
     const hs = d.spent > 0 ? Math.max(4, Math.round((d.spent / max) * 100)) : 0;
-    const hv = d.saved > 0 ? Math.max(4, Math.round((d.saved / max) * 100)) : 0;
+    const hv = d.saved !== 0 ? Math.max(4, Math.round((Math.abs(d.saved) / max) * 100)) : 0;
     return `
-      <button data-act="set-month" data-id="${d.key}" class="${d.key === selectedKey ? 'on' : ''}">
-        <div class="bars"><i style="height:${hs}%;background:var(--k4)"></i><i style="height:${hv}%;background:var(--k2)"></i></div>
+      <button data-act="set-month" data-id="${d.key}" class="${d.key === selectedKey ? 'on' : ''}" aria-label="${escapeHTML(monthLabelOf(d.key))}: ${escapeHTML(t('legend.spent'))} ${escapeHTML(formatCurrency(d.spent))}, ${escapeHTML(t('legend.saved'))} ${escapeHTML(formatCurrency(d.saved))}">
+        <div class="bars"><i style="height:${hs}%;background:var(--k4)"></i><i style="height:${hv}%;background:var(--${d.saved < 0 ? 'k6' : 'k2'})"></i></div>
         <span class="m">${escapeHTML(monthLabelOf(d.key, true))}</span>
       </button>`;
   }).join('');
@@ -1664,7 +1668,7 @@ function renderDebtSection() {
   const previousMonth = shiftMonth(getTodayISO().substring(0, 7), -1);
   $('monthlySummaryTitle').textContent = t('debt.monthSummary', { month: monthLabelOf(previousMonth) });
   $('monthlySummarySpent').textContent = formatCurrency(sum(budgetExpenses().filter((item) => item.date.startsWith(previousMonth))));
-  $('monthlySummarySaved').textContent = formatCurrency(sum(db.expenses.filter((item) => isSaving(item) && item.date.startsWith(previousMonth))));
+  $('monthlySummarySaved').textContent = formatCurrency(savingsChange(db.expenses.filter((item) => item.date.startsWith(previousMonth))));
   const total = (direction) => db.debts.filter((debt) => debt.direction === direction).reduce((n, debt) => n + debtRemainingCents(debt), 0) / 100;
   $('debtOwedTotal').textContent = formatCurrency(total('owe'));
   $('debtReceivableTotal').textContent = formatCurrency(total('owed'));
@@ -1686,10 +1690,11 @@ function renderExpensesList() {
 
   const monthExpenses = budgetExpenses().filter((e) => e.date.startsWith(key));
   const monthTotal = sum(monthExpenses);
-  const monthSavings = sum(db.expenses.filter((e) => isSaving(e) && e.date.startsWith(key)));
+  const monthSavings = savingsChange(db.expenses.filter((e) => e.date.startsWith(key)));
   const monthViaSavings = sum(db.expenses.filter((e) => paidFromSavings(e) && e.date.startsWith(key)));
   $('expenseTotalMonthCard').textContent = formatCurrency(monthTotal);
   $('expenseSavingsMonthCard').textContent = formatCurrency(monthSavings);
+  $('expenseSavingsBalanceCard').textContent = formatCurrency(savingsBalance());
   $('expensePaidBySavingsCard').textContent = formatCurrency(monthViaSavings);
   $('expensePaidBySavingsRow').classList.toggle('hidden', monthViaSavings === 0);
 
@@ -1961,7 +1966,7 @@ function renderDashboard() {
   const spentToday = sum(expenses.filter((e) => e.date === today));
   const spentMonth = sum(expenses.filter((e) => e.date.startsWith(monthStr)));
   const remaining = db.monthlyBudget - spentMonth;
-  const savedMonth = sum(db.expenses.filter((e) => isSaving(e) && e.date.startsWith(monthStr)));
+  const savedMonth = savingsChange(db.expenses.filter((e) => e.date.startsWith(monthStr)));
 
   $('dashboardSpentToday').textContent = formatCurrency(spentToday);
   $('dashboardSpentMonth').textContent = formatCurrency(spentMonth);
@@ -1972,7 +1977,7 @@ function renderDashboard() {
 
   const goalWrap = $('dashboardGoalWrap');
   if (db.savingsGoal > 0) {
-    const gp = Math.min(100, Math.round((savedMonth / db.savingsGoal) * 100));
+    const gp = Math.max(0, Math.min(100, Math.round((savedMonth / db.savingsGoal) * 100)));
     goalWrap.classList.remove('hidden');
     $('dashboardGoalText').textContent = `${formatCurrency(savedMonth)} / ${formatCurrency(db.savingsGoal)} • ${gp}%`;
     $('dashboardGoalBar').style.width = `${gp}%`;

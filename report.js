@@ -123,7 +123,7 @@ function buildReport(kind) {
   });
   const rate = possible ? Math.min(100, Math.round((doneCount / possible) * 100)) : 0;
   const spent = sum(budgetExpenses().filter((e) => inRange(e.date)));
-  const saved = sum(db.expenses.filter((e) => isSaving(e) && inRange(e.date)));
+  const saved = savingsChange(db.expenses.filter((e) => inRange(e.date)));
 
   const kpis = [[t('pdf.kpi.rate'), `${rate}%`], [t('pdf.kpi.active'), String(activeDaySet.size)], [t('pdf.kpi.spent'), pdfMoney(spent)], [t('pdf.kpi.saved'), pdfMoney(saved)]];
   const bw = (W - 2 * M - 3 * 4) / 4;
